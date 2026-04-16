@@ -1,0 +1,268 @@
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+          IoT   Heartbeat      &   Privacy    Analytics                           
+                                                                                  
+          Dashboard       - Full   Project    Plan                                
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+          🎯  What   You're  Actually Building                                     
+                                                                                  
+                                                                                  
+          A browser-based dashboard that ingests real IoT network traffic (live or from the GHOST
+          dataset), processes it into meaningful signals, and presents a multi-panel visual analytics
+          system that answers three core questions:                               
+                                                                                  
+            •  Where is my device talking? (Geospatial)                           
+            •  How much & when? (Heartbeat + Volume)                              
+                                                                                  
+            •  What is it doing — and should I be worried? (Anomaly + Fingerprinting)
+                                                                                  
+                                                                                  
+                                                                                  
+          📦  Data  Strategy                                                       
+                                                                                  
+                                                                                  
+          Recommended: Start with GHOST, then optionally go live                  
+                                                                                  
+             Phase     Data Source             Why                                
+          Development GHOST-IoT dataset Pre-recorded, reproducible, multi-device  
+                                                                                  
+          Demo/Bonus Wireshark live capture Wow factor for presentation           
+                                                                                  
+          From GHOST dataset you can extract:                                     
+                                                                                  
+            •  Source/Destination IPs → Geolocation via MaxMind GeoIP             
+            •  Packet timestamps → Heartbeat charts                               
+            •  Packet sizes + protocols → TLS fingerprinting                      
+            •  Flow volumes → River visualization                                 
+            •  Device MAC addresses → Per-device separation                       
+                                                                                  
+          Key fields to parse from PCAP:                                          
+                                                                                  
+                                                                                  
+          timestamp | src_ip | dst_ip | protocol | packet_size | port | tls_version
+                                                                                  
+          Use PyShark or Scapy in Python to parse .pcap files into structured CSVs/JSON, then feed
+          into your frontend.                                                     
+                                                                                  
+                                                                                  
+                                                                                  
+          🖥  Technical  Stack                                                     
+                                                                                  
+                                                                                  
+          Data Layer Processing Layer Visualization Layer                         
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+
+--- Page 1 ---
+
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+          ───────────────── ──────────────────── ───────────────────              
+          GHOST .pcap files → Python (PyShark/Scapy)→ D3.js / Leaflet.js          
+          OR live tshark + Pandas for analytics + Plotly/Recharts                 
+                + GeoIP lookup + React dashboard                                  
+                → JSON/REST API                                                   
+          Alternatively (simpler): Pre-process everything offline in Python → export static JSON →
+          pure D3.js frontend. No backend needed during demo.                     
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+          📊  The  5 Core  Visualizations                                          
+                                                                                  
+                                                                                  
+          1. 🌍 Geospatial Packet Map (Most visually striking)                     
+                                                                                  
+            •  What: World map with animated arcs flying from your home/office location to
+               destination servers                                                
+            •  How: Extract dst IPs → MaxMind GeoIP → lat/long → Leaflet.js or D3 geo
+               projection                                                         
+            •  Interaction: Click a country to filter which device/protocol is sending there. Color
+               arcs by protocol (HTTPS, DNS, MQTT)                                
+            •  Insight delivered: "Your smart TV contacted 14 servers in 6 countries while you
+               slept"                                                             
+                                                                                  
+                                                                                  
+          2. 💓 Heartbeat Time-Series Chart (Core narrative)                       
+                                                                                  
+            •  What: Per-device packet rate plotted over time — looks literally like an EKG
+            •  How: Bin packets into 5-second windows, plot with Recharts or D3   
+            •  Interaction: Range slider to zoom, toggle devices on/off, annotate "device idle"
+               periods                                                            
+            •  Insight delivered: "This thermostat pings a server every 47 seconds, even at 3 AM"
+                                                                                  
+          3. 🌊 Volume-Speed Rivers (Novel technique)                              
+                                                                                  
+                                                                                  
+            •  What: Sankey-like flowing diagram where river width = data volume, flow speed =
+               transfer rate, between device → destination server clusters        
+            •  How: Custom D3 implementation using force-directed + flow layout   
+            •  Interaction: Scrub through time to animate how rivers swell/shrink 
+            •  Insight delivered: Instantly shows which device dominates bandwidth
+                                                                                  
+          4. 🔍 TLS Fingerprint Panel (Analytics depth)                            
+                                                                                  
+                                                                                  
+            •  What: A grouped bar or radar chart classifying traffic by TLS metadata (cipher
+               suites, SNI fields, certificate issuer) — identifying app/device type without decryption
+            •  How: Extract TLS Client Hello fields via PyShark → cluster similar fingerprints →
+               label known ones using databases like JA3                          
+            •  Insight delivered: "Unknown device matches fingerprint of a Ring camera"
+                                                                                  
+          5. 🚨 Anomaly Detection Feed (Privacy alarm)                             
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+
+--- Page 2 ---
+
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+            •  What: A live-updating panel showing flagged events — device suddenly spiking 10x
+               its baseline, new foreign IP contacted, unusual port used          
+            •  How: Compute rolling mean + std per device in Python → flag >2σ deviations →
+               surface as a notification stream                                   
+            •  Interaction: Click an alert → dashboard filters all other panels to that device + time
+               window                                                             
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+          🔗  How   the Panels Connect   (Linked  Interactivity)                   
+                                                                                  
+          This is what elevates it from "5 separate charts" to a Visual Analytics System:
+                                                                                  
+          Click a country on the map                                              
+           → Heartbeat chart highlights only that device's traffic                
+           → River narrows to only flows going to that country                    
+           → Anomaly feed filters to related alerts                               
+                                                                                  
+          Brush a time range on the Heartbeat                                     
+           → Map shows only arcs from that time window                            
+           → River animates to that period                                        
+                                                                                  
+          This cross-panel linking is your biggest differentiator and will impress evaluators.
+                                                                                  
+                                                                                  
+                                                                                  
+          📅  8-Week   Timeline                                                    
+                                                                                  
+                                                                                  
+           Week       Milestone               Deliverable                         
+          1      Data setup        Parse GHOST pcap → clean CSV/JSON              
+                                                                                  
+          2      Geolocation pipeline IP → lat/long working, basic map rendering  
+          3      Heartbeat + Map complete Two panels interactive and linked       
+          Midterm Proposal Presentation Slides + live demo of 2 panels            
+          4      River visualization Volume-Speed rivers rendering                
+                                                                                  
+          5      TLS fingerprinting JA3 classification working                    
+          6      Anomaly detection Baseline + flagging logic                      
+          7      Full linking + polish All panels cross-filter each other         
+                                                                                  
+          8      Final presentation prep Report + polished demo                   
+                                                                                  
+                                                                                  
+          📐  Mapping   to Grading   Rubric                                        
+                                                                                  
+                                                                                  
+               Criterion                  How You Score High                      
+          Problem Significance IoT privacy is a major real-world concern; directly relevant to
+          (4%)             everyday people                                        
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+
+--- Page 3 ---
+
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+               Criterion                  How You Score High                      
+                           5 linked visualizations + data processing pipeline + anomaly
+          Effort (6%)                                                             
+                           detection                                              
+                           Concrete insights: "Device X phoned home 847 times overnight to
+          Results (6%)                                                            
+                           servers in 3 countries"                                
+                           Dark-mode dashboard (network tools convention), glowing arc
+          Aesthetics (3%)                                                         
+                           map, smooth transitions                                
+          Presentation (3%) Lead with a shocking finding from your own data       
+                           Live filter: click your smart TV → show exactly what it did at 2
+          Demo (3%)                                                               
+                           AM                                                     
+          🚀  Your  Proposal  Slide Structure  (5–7 slides)                        
+                                                                                  
+                                                                                  
+            1. Hook — "Your smart bulb made 200 network requests last night. Here's where they
+               went." + screenshot of arc map                                     
+            2. Problem — IoT devices are black boxes; users have no visibility into their data
+               behavior                                                           
+            3. Data — GHOST dataset overview + optional live capture with Wireshark
+            4. Planned Visualizations — One slide per major panel with a sketch/mockup
+            5. Techniques — GeoIP, TLS fingerprinting (JA3), dynamic anomaly detection (rolling
+               σ)                                                                 
+            6. Expected Outcome — Working multi-panel dashboard with cross-filtering
+            7. Timeline — Your 8-week plan above                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+                                                                                  
+
+--- Page 4 ---
+

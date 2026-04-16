@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #d6e4f0;
+  background: #081018;
+  font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top, rgba(61, 217, 235, 0.14), transparent 32%),
+    linear-gradient(180deg, #081018 0%, #09131f 45%, #06101a 100%);
+}
+
+@layer components {
+  .panel-shell {
+    @apply relative overflow-hidden rounded-2xl border border-line/90 bg-panel/95 shadow-panel;
+  }
+
+  .panel-shell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 22%),
+      radial-gradient(circle at top right, rgba(61, 217, 235, 0.08), transparent 28%);
+  }
+
+  .panel-content {
+    @apply relative z-10 flex h-full flex-col gap-4 p-5;
+  }
+}
+

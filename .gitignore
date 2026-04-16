@@ -1,0 +1,12 @@
+.DS_Store
+.venv/
+venv/
+node_modules/
+dist/
+coverage/
+data/raw/
+data/geoip/*.mmdb
+dashboard/node_modules/
+dashboard/dist/
+dashboard/.vite/
+
