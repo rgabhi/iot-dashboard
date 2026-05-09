@@ -81,10 +81,14 @@ let captureDuration    = 1;
 let selectedIP         = null;
 let protoEnabled       = {};
 let raycaster, mouse;
+let tooltipClientX     = 0;
+let tooltipClientY     = 0;
 let hoveredIP          = null;
 let animFrameId        = null;
 let lastT              = 0;
 let layoutMode         = 'topology'; // 'topology' | 'ring' | 'geo'
+let activeView         = 'dashboard';
+let dashboardLabelIPs  = new Set();
 // activeVizTab removed
 let totalBeadsFired    = 0;
 let serverAvailable    = false;
@@ -234,13 +238,13 @@ function init() {
   if (webglOK) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(canvasW(), canvasH());
-    renderer.setClearColor(0xF4F6F8, 1);
+    renderer.setClearColor(0xf8fbff, 1);
     renderer.shadowMap.enabled = true;
     container.appendChild(renderer.domElement);
 
     // Scene
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xF4F6F8, 0.010);
+    scene.fog = new THREE.FogExp2(0xf8fbff, 0.010);
 
     // Camera
     camera = new THREE.PerspectiveCamera(52, canvasW() / canvasH(), 0.1, 400);
@@ -359,7 +363,7 @@ function addStarfield() {
 
 function addGrid() {
   const size = 50; const divs = 30;
-  const grid = new THREE.GridHelper(100, 20, 0x1976D2, 0xE0E0E0);
+  const grid = new THREE.GridHelper(100, 20, 0x90caf9, 0xdbe6f0);
   grid.position.y = -0.1;
   scene.add(grid);
 }
@@ -513,6 +517,12 @@ function loadData(raw) {
     if (p.dst && p.dst !== '0.0.0.0') hostSet.add(p.dst);
   });
   const hosts = Array.from(hostSet);
+  dashboardLabelIPs = new Set(
+    hosts
+      .slice()
+      .sort((a, b) => hostActivityScore(b, raw.hostStats) - hostActivityScore(a, raw.hostStats))
+      .slice(0, 5)
+  );
 
   // Normalize time
   const t0 = packets[0].timestamp;
@@ -534,6 +544,7 @@ function loadData(raw) {
       p._y = layoutMode === 'ring' ? p._nt * CFG.MAX_Y : hostPosMap[p.src]?.y ?? 0;
     });
     createHostNodes(hosts, raw.hostMeta || {}, raw.hostStats || {}, packets);
+    syncTopologyPresentation();
     if (layoutMode === 'ring') createTimeline(t0, captureDuration);
     createConnectionLines(packets);
     createPacketArcs(packets);
@@ -599,6 +610,19 @@ function clearScene() {
   // Dispose connection lines
   connectionLines.forEach(l => { scene.remove(l); l.geometry.dispose(); l.material.dispose(); });
   connectionLines = [];
+}
+
+function hostActivityScore(ip, stats = currentData?.hostStats || {}) {
+  const s = stats?.[ip] || {};
+  return (s.sent || 0) + (s.recv || 0) + ((s.bytes || 0) / 8192);
+}
+
+function syncTopologyPresentation() {
+  const dashboardMode = activeView === 'dashboard';
+  Object.entries(hostNodeMap).forEach(([ip, node]) => {
+    if (!node.label) return;
+    node.label.visible = !dashboardMode || dashboardLabelIPs.has(ip) || ip === selectedIP;
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -679,35 +703,45 @@ function guessLabel(ip) {
 }
 
 function makeLabel(name, ip, pos) {
-  const W = 300, H = 72;
+  const W = 320, H = 78;
   const cvs = document.createElement('canvas');
   cvs.width = W; cvs.height = H;
   const ctx = cvs.getContext('2d');
   ctx.clearRect(0, 0, W, H);
 
-  // Background pill
-  ctx.fillStyle = 'rgba(3,4,20,0.7)';
-  ctx.roundRect(4, 4, W - 8, H - 8, 10);
+  const displayName = (name && name.length > 20) ? ip : name;
+  const labelText = displayName.length > 24 ? `${displayName.slice(0, 21)}...` : displayName;
+
+  // Background badge
+  ctx.shadowColor = 'rgba(23,35,60,0.22)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.roundRect(7, 7, W - 14, H - 14, 12);
   ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.strokeStyle = 'rgba(25,118,210,0.18)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 
   // Device icon + Name
   const icon = getDeviceIcon(name || ip);
-  ctx.font = 'bold 20px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#00dcff';
+  ctx.font = '700 18px "Roboto", "Roboto Mono", sans-serif';
+  ctx.fillStyle = '#17233c';
   ctx.textAlign = 'center';
-  const displayName = name.length > 18 ? ip : name;
-  ctx.fillText(`${icon} ${displayName}`, W / 2, 30);
+  ctx.fillText(`${icon} ${labelText}`, W / 2, 32);
 
   // IP
-  ctx.font = '14px monospace';
-  ctx.fillStyle = '#4a5888';
-  ctx.fillText(name !== ip ? ip : '', W / 2, 52);
+  ctx.font = '600 13px "Roboto Mono", monospace';
+  ctx.fillStyle = 'rgba(94,108,132,0.9)';
+  ctx.fillText(name !== ip ? ip : '', W / 2, 55);
 
   const tex = new THREE.CanvasTexture(cvs);
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sp  = new THREE.Sprite(mat);
-  sp.position.set(pos.x, pos.y - 1.4, pos.z);
-  sp.scale.set(5.2, 1.2, 1);
+  sp.position.set(pos.x, pos.y + 1.05, pos.z);
+  sp.scale.set(4.7, 1.05, 1);
   return sp;
 }
 
@@ -764,7 +798,7 @@ function makeTimeLabel(text) {
   cvs.width = 192; cvs.height = 48;
   const ctx = cvs.getContext('2d');
   ctx.clearRect(0, 0, 192, 48);
-  ctx.font = '18px "JetBrains Mono", monospace';
+  ctx.font = '18px "Roboto Mono", monospace';
   ctx.fillStyle = 'rgba(80,100,160,0.85)';
   ctx.textAlign = 'left';
   ctx.fillText(text, 4, 32);
@@ -959,7 +993,12 @@ function animate() {
   const tip  = document.getElementById('tooltip');
   if (hits.length) {
     const ip = hits[0].object.userData.ip;
-    if (ip !== hoveredIP) { hoveredIP = ip; tip.style.display = 'block'; fillTooltip(ip); }
+    if (ip !== hoveredIP) {
+      hoveredIP = ip;
+      fillTooltip(ip);
+      tip.style.display = 'block';
+      positionTooltip(tooltipClientX, tooltipClientY);
+    }
   } else {
     if (hoveredIP) { hoveredIP = null; tip.style.display = 'none'; }
   }
@@ -975,9 +1014,36 @@ function onMouseMove(e) {
   const rect = renderer.domElement.getBoundingClientRect();
   mouse.x =  ((e.clientX - rect.left) / rect.width)  * 2 - 1;
   mouse.y = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
+  tooltipClientX = e.clientX;
+  tooltipClientY = e.clientY;
+  positionTooltip(e.clientX, e.clientY);
+}
+
+function positionTooltip(clientX, clientY) {
   const tip = document.getElementById('tooltip');
-  tip.style.left = (e.clientX + 16) + 'px';
-  tip.style.top  = (e.clientY - 10) + 'px';
+  if (!tip || tip.style.display === 'none') return;
+
+  const gap = 16;
+  const margin = 12;
+  const rect = tip.getBoundingClientRect();
+  const w = rect.width || 270;
+  const h = rect.height || 130;
+  const bounds = renderer?.domElement?.getBoundingClientRect?.();
+  const minLeft = bounds ? Math.max(bounds.left + margin, margin) : margin;
+  const maxRight = bounds ? Math.min(bounds.right - margin, window.innerWidth - margin) : window.innerWidth - margin;
+  const minTop = bounds ? Math.max(bounds.top + margin, margin) : margin;
+  const maxBottom = bounds ? Math.min(bounds.bottom - margin, window.innerHeight - margin) : window.innerHeight - margin;
+  let x = clientX + gap;
+  let y = clientY + gap;
+
+  if (x + w > maxRight) x = clientX - w - gap;
+  if (y + h > maxBottom) y = clientY - h - gap;
+
+  x = Math.min(Math.max(minLeft, x), Math.max(minLeft, maxRight - w));
+  y = Math.min(Math.max(minTop, y), Math.max(minTop, maxBottom - h));
+
+  tip.style.left = `${x}px`;
+  tip.style.top  = `${y}px`;
 }
 
 function onClick(e) {
@@ -1000,6 +1066,7 @@ function selectHost(ip) {
     ));
     n.sphere.material.emissiveIntensity = sel ? 0.6 : 0.3;
   });
+  syncTopologyPresentation();
   updateInfoPanel(ip);
   const filtered = currentData
     ? currentData.packets.filter(p => p.src === ip || p.dst === ip).slice(-20).reverse()
@@ -1050,11 +1117,21 @@ function fillTooltip(ip) {
 // ═══════════════════════════════════════════════════════════════
 function updateInfoPanel(ip) {
   const sec = document.getElementById('host-info-section');
-  if (!ip || !currentData) { sec.dataset.visible = 'false'; sec.style.display = 'none'; return; }
+  const logSec = document.getElementById('log-section');
+  const canShowInspector = activeView === 'card-topology';
+  if (!ip || !currentData || !canShowInspector) {
+    sec.dataset.visible = 'false';
+    sec.style.display = 'none';
+    if (logSec && (!ip || !canShowInspector)) {
+      logSec.dataset.visible = 'false';
+      logSec.style.display = 'none';
+    }
+    return;
+  }
   sec.dataset.visible = 'true';
   sec.style.display = 'block';
-  document.getElementById('log-section').dataset.visible = 'true';
-  document.getElementById('log-section').style.display = 'block';
+  logSec.dataset.visible = 'true';
+  logSec.style.display = 'block';
 
   const pkts  = currentData.packets;
   const sent  = pkts.filter(p => p.src === ip).length;
@@ -1090,6 +1167,13 @@ function updateStats(packets, hosts, protoSet) {
   document.getElementById('stat-hosts').textContent   = hosts.length;
   document.getElementById('stat-dur').textContent     = captureDuration.toFixed(1);
   document.getElementById('stat-protos').textContent  = protoSet.size;
+
+  const miniHosts = document.getElementById('topology-mini-hosts');
+  const miniPackets = document.getElementById('topology-mini-packets');
+  const miniProtos = document.getElementById('topology-mini-protos');
+  if (miniHosts) miniHosts.textContent = hosts.length;
+  if (miniPackets) miniPackets.textContent = packets.length.toLocaleString();
+  if (miniProtos) miniProtos.textContent = protoSet.size;
 }
 
 function updatePacketLog(pkts) {
@@ -1104,15 +1188,21 @@ function updatePacketLog(pkts) {
       <td>${fmtBytes(p.length||0)}</td>
     </tr>`;
   }).join('');
-  sec.dataset.visible = pkts.length ? 'true' : 'false';
-  sec.style.display = pkts.length ? 'block' : 'none';
+  const canShowLog = activeView === 'card-topology' && !!selectedIP && pkts.length;
+  sec.dataset.visible = canShowLog ? 'true' : 'false';
+  sec.style.display = canShowLog ? 'block' : 'none';
 }
 
 function updateTicker() {
   const el = document.getElementById('packet-ticker');
-  if (!currentData) { el.textContent = ''; return; }
+  if (!currentData) { el.innerHTML = ''; return; }
   const showing = currentData.packets.slice(0, CFG.MAX_PKTS).length;
-  el.textContent = `${showing.toLocaleString()} packets - ${totalBeadsFired} beads fired - ${sourceLabel()}`;
+  el.innerHTML = `<div class="ticker-line">
+    <span class="ticker-metric"><span class="ticker-stat">${showing.toLocaleString()}</span> packets</span>
+    <span class="ticker-sep">/</span>
+    <span class="ticker-metric"><span class="ticker-stat">${totalBeadsFired.toLocaleString()}</span> beads</span>
+  </div>`;
+  el.insertAdjacentHTML('beforeend', `<div class="ticker-source">${escapeHTML(sourceLabel())}</div>`);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1349,6 +1439,8 @@ function setupHybridNav() {
       btn.classList.add('active');
 
       const targetView = btn.dataset.view;
+      activeView = targetView;
+      document.body.dataset.activeView = targetView;
       const mainStage = document.getElementById('main-stage');
       const allCards = mainStage.querySelectorAll('.card');
 
@@ -1370,20 +1462,40 @@ function setupHybridNav() {
         });
       }
 
+      updateSidebarForTab(targetView);
+      refreshHostInspector();
+      syncTopologyPresentation();
+
       // Trigger window resize to force ECharts/Canvas to adjust
       window.dispatchEvent(new Event('resize'));
     });
   });
+  document.body.dataset.activeView = activeView;
 }
 
-function updateSidebarForTab() {
-  // CMV: Show all common controls. Host info and log section remain conditionally visible based on selection.
-  document.querySelectorAll('.sidebar-topology, .sidebar-geo').forEach(el => {
-    if (el.id === 'host-info-section' || el.id === 'log-section') {
-      el.style.display = el.dataset.visible === 'true' ? 'block' : 'none';
-    } else {
-      el.style.display = 'block';
-    }
+function refreshHostInspector() {
+  if (activeView === 'card-topology' && selectedIP) {
+    updateInfoPanel(selectedIP);
+    const filtered = currentData
+      ? currentData.packets.filter(p => p.src === selectedIP || p.dst === selectedIP).slice(-20).reverse()
+      : [];
+    updatePacketLog(filtered);
+  } else {
+    updateInfoPanel(null);
+  }
+}
+
+function updateSidebarForTab(view = activeView) {
+  const showGeoControls = view === 'card-geomap';
+  document.querySelectorAll('.sidebar-geo').forEach(el => {
+    el.style.display = showGeoControls ? 'block' : 'none';
+  });
+
+  const showHostInspector = view === 'card-topology';
+  ['host-info-section', 'log-section'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = showHostInspector && el.dataset.visible === 'true' ? 'block' : 'none';
   });
 }
 
@@ -1517,7 +1629,7 @@ function renderHeartbeatChart() {
     tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
     legend: targetIPs.length > 1 ? {
       data: series.map(s => s.name),
-      textStyle: { color: '#aaa', fontSize: 10 },
+      textStyle: { color: '#64748B', fontSize: 11, fontFamily: 'Inter, sans-serif' },
       top: 5,
       type: 'scroll',
     } : undefined,
@@ -1527,6 +1639,9 @@ function renderHeartbeatChart() {
       name: 'Time (s)',
       nameLocation: 'middle',
       nameGap: 30,
+      nameTextStyle: { color: '#64748B', fontSize: 11 },
+      axisLabel: { color: '#64748B', fontSize: 10 },
+      axisLine: { lineStyle: { color: '#CCD3E0' } },
       min: 0,
       max: +dur.toFixed(2),
       splitLine: { show: false }
@@ -1534,10 +1649,13 @@ function renderHeartbeatChart() {
     yAxis: {
       type: 'value',
       name: 'Packets / sec',
-      splitLine: { lineStyle: { color: 'rgba(0,0,0,0.05)' } }
+      nameTextStyle: { color: '#64748B', fontSize: 11 },
+      axisLabel: { color: '#64748B', fontSize: 10 },
+      axisLine: { show: false },
+      splitLine: { lineStyle: { color: '#E1E6EF', type: 'dashed' } }
     },
     dataZoom: [
-      { type: 'slider', show: true, bottom: 5, textStyle: { color: '#888' } },
+      { type: 'slider', show: true, bottom: 5, height: 16, textStyle: { color: '#64748B', fontSize: 10 }, borderColor: '#E1E6EF', fillerColor: 'rgba(79,70,229,0.15)', handleStyle: { color: '#4F46E5' } },
       { type: 'inside' }
     ],
     series: series
@@ -1585,11 +1703,11 @@ function renderTLSFingerprints() {
     const timeStr = new Date(p.timestamp * 1000).toISOString().split('T')[1].replace('Z', '');
     const fpStr = `${p.tcpWin}:${p.ipTtl}:${p.length}`;
     return `
-      <tr class="fp-row" data-idx="${i}" style="border-bottom: 1px solid rgba(0,0,0,0.03); cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='rgba(0,0,0,0.05)'" onmouseout="this.style.background='transparent'">
-        <td style="padding: 8px 10px; color: var(--dim);">${escapeHTML(timeStr)}</td>
-        <td style="padding: 8px 10px; color: var(--accent);">${escapeHTML(p.src)}</td>
-        <td style="padding: 8px 10px; color: var(--text);">${escapeHTML(p.dst)}</td>
-        <td style="padding: 8px 10px; font-weight: bold; color: #ff9500;">${escapeHTML(fpStr)}</td>
+      <tr class="fp-row" data-idx="${i}">
+        <td style="color: var(--muted);">${escapeHTML(timeStr)}</td>
+        <td style="color: var(--primary); font-weight: 600;">${escapeHTML(p.src)}</td>
+        <td style="color: var(--text);">${escapeHTML(p.dst)}</td>
+        <td style="font-weight: 700; color: var(--accent2);">${escapeHTML(fpStr)}</td>
       </tr>
     `;
   });
@@ -1604,14 +1722,10 @@ function renderTLSFingerprints() {
       const idx = parseInt(row.dataset.idx, 10);
       if (selectedFingerprints.has(idx)) {
         selectedFingerprints.delete(idx);
-        row.style.backgroundColor = 'transparent';
-        row.onmouseout = function() { this.style.backgroundColor='transparent' };
-        row.onmouseover = function() { this.style.backgroundColor='rgba(0,0,0,0.05)' };
+        row.classList.remove('selected-fp');
       } else {
         selectedFingerprints.add(idx);
-        row.style.backgroundColor = 'rgba(0,220,255,0.15)';
-        row.onmouseout = null;
-        row.onmouseover = null;
+        row.classList.add('selected-fp');
       }
       updateRadarChart(uniqueArr);
     });
@@ -1622,11 +1736,7 @@ function renderTLSFingerprints() {
     selectedFingerprints.add(0);
     updateRadarChart(uniqueArr);
     const firstRow = tbody.querySelector('.fp-row');
-    if (firstRow) {
-      firstRow.style.backgroundColor = 'rgba(0,220,255,0.15)';
-      firstRow.onmouseout = null;
-      firstRow.onmouseover = null;
-    }
+    if (firstRow) firstRow.classList.add('selected-fp');
   }
 }
 
@@ -1638,8 +1748,8 @@ function updateRadarChart(uniqueArr) {
     return;
   }
 
-  const colors = ['#00dcff', '#ff9500', '#aa44ff', '#00ff99', '#ff4455'];
-  const areaColors = ['rgba(0,220,255,0.4)', 'rgba(255,149,0,0.4)', 'rgba(170,68,255,0.4)', 'rgba(0,255,153,0.4)', 'rgba(255,68,85,0.4)'];
+  const colors = ['#4F46E5', '#7C3AED', '#0EA5E9', '#10B981', '#F59E0B'];
+  const areaColors = ['rgba(79,70,229,0.32)', 'rgba(124,58,237,0.32)', 'rgba(14,165,233,0.32)', 'rgba(16,185,129,0.32)', 'rgba(245,158,11,0.32)'];
 
   const seriesData = Array.from(selectedFingerprints).map((idx, i) => {
     const p = uniqueArr[idx];
@@ -1660,15 +1770,15 @@ function updateRadarChart(uniqueArr) {
     backgroundColor: 'transparent',
     title: {
       text: 'Comparing Fingerprints',
-      textStyle: { color: '#333', fontSize: 14 },
+      textStyle: { color: '#1E293B', fontSize: 13, fontWeight: 700, fontFamily: 'Plus Jakarta Sans, sans-serif' },
       left: 'center',
-      top: 5
+      top: 8
     },
     tooltip: { trigger: 'item' },
     legend: {
       data: seriesData.map(d => d.name),
-      bottom: 0,
-      textStyle: { color: '#ccc', fontSize: 10 },
+      bottom: 4,
+      textStyle: { color: '#64748B', fontSize: 10, fontFamily: 'Inter, sans-serif' },
       type: 'scroll'
     },
     radar: {
@@ -1678,11 +1788,12 @@ function updateRadarChart(uniqueArr) {
         { name: 'Packet Length', max: 1500 }
       ],
       shape: 'polygon',
-      center: ['50%', '50%'],
+      center: ['50%', '52%'],
       radius: '55%',
-      splitArea: { areaStyle: { color: ['rgba(0,220,255,0.05)', 'rgba(0,220,255,0.1)', 'rgba(0,220,255,0.15)', 'rgba(0,220,255,0.2)'] } },
-      axisLine: { lineStyle: { color: 'rgba(0,0,0,0.2)' } },
-      splitLine: { lineStyle: { color: 'rgba(0,0,0,0.2)' } }
+      name: { textStyle: { color: '#334155', fontSize: 11, fontWeight: 600 } },
+      splitArea: { areaStyle: { color: ['rgba(79,70,229,0.025)', 'rgba(79,70,229,0.05)', 'rgba(79,70,229,0.07)', 'rgba(79,70,229,0.09)'] } },
+      axisLine: { lineStyle: { color: '#CCD3E0' } },
+      splitLine: { lineStyle: { color: '#E1E6EF' } }
     },
     series: [{
       name: 'Fingerprints',
@@ -1925,9 +2036,9 @@ function renderLeafletFlows(flows, maxCount) {
     })
       .bindPopup(`
         <strong style="color:${geoProtocolColor(flow.protocol)}">${escapeHTML(flow.protocol)} Flow</strong><br>
-        <span style="color:#aaa">From:</span> ${escapeHTML(srcName)}<br>
-        <span style="color:#aaa">To:</span> ${escapeHTML(dstName)}<br>
-        <hr style="border:0;border-top:1px solid #333;margin:4px 0">
+        <span style="color:#64748b">From:</span> ${escapeHTML(srcName)}<br>
+        <span style="color:#64748b">To:</span> ${escapeHTML(dstName)}<br>
+        <hr style="border:0;border-top:1px solid #e2e8f0;margin:6px 0">
         ${flow.count} packets / ${fmtBytes(flow.bytes)}
       `)
       .addTo(geoLayers);
@@ -1957,9 +2068,9 @@ function renderLeafletPoints(points) {
     })
       .bindPopup(`
         <strong>${icon} ${escapeHTML(hostName)}</strong><br>
-        ${!isHome && point.ip !== hostName ? `<span style="color:#888">${escapeHTML(point.ip)}</span><br>` : ''}
+        ${!isHome && point.ip !== hostName ? `<span style="color:#64748b">${escapeHTML(point.ip)}</span><br>` : ''}
         ${escapeHTML(point.geo.city || '')} ${escapeHTML(country)}<br>
-        <hr style="border:0;border-top:1px solid #333;margin:4px 0">
+        <hr style="border:0;border-top:1px solid #e2e8f0;margin:6px 0">
         ${point.count} packets seen
       `)
       .addTo(geoLayers);
@@ -2520,8 +2631,8 @@ function renderRivers() {
   const nodes = Array.from(usedNodes).map(n => ({
     name: n,
     depth: srcNodes.has(n) && !dstNodes.has(n) ? 0 : dstNodes.has(n) && !srcNodes.has(n) ? 1 : undefined,
-    itemStyle: { color: nodeColors[n], borderColor: 'rgba(0,0,0,0.3)' },
-    label: { color: '#333333', fontSize: 11 }
+    itemStyle: { color: nodeColors[n], borderColor: 'rgba(15,23,42,0.16)' },
+    label: { color: '#1E293B', fontSize: 11, fontWeight: 600, fontFamily: 'Inter, sans-serif' }
   }));
 
   const links = sortedFlows.map(f => ({
@@ -2561,12 +2672,14 @@ function renderRivers() {
       links: links,
       label: {
         formatter: params => cleanName(params.name),
-        color: '#333333',
+        color: '#1E293B',
         fontSize: 11,
+        fontWeight: 600,
+        fontFamily: 'Inter, sans-serif',
         position: 'right',
       },
       lineStyle: { curveness: 0.5 },
-      itemStyle: { borderWidth: 1, borderColor: 'rgba(0,0,0,0.2)' },
+      itemStyle: { borderWidth: 1, borderColor: 'rgba(15,23,42,0.16)' },
     }]
   };
 
@@ -2755,16 +2868,17 @@ function renderAnomalies() {
     return;
   }
 
-  const sevColors = { 'High': 'var(--red)', 'Medium': '#ff9500', 'Low': '#aa44ff' };
+  const sevBg = { 'High': 'var(--danger-soft)', 'Medium': 'var(--warning-soft)', 'Low': 'var(--primary-soft)' };
+  const sevColors = { 'High': 'var(--danger)', 'Medium': 'var(--warning)', 'Low': 'var(--primary)' };
   const rows = uniqueAlerts.map((a, i) => {
-    const sevColor = sevColors[a.sev] || '#ff9500';
+    const sevColor = sevColors[a.sev] || 'var(--warning)';
+    const sevBgColor = sevBg[a.sev] || 'var(--warning-soft)';
     return `
-      <tr class="anomaly-row" data-anomaly-ip="${escapeAttr(a.ip || '')}" data-anomaly-idx="${i}"
-          style="border-bottom: 1px solid rgba(0,0,0,0.03);">
-        <td style="padding: 12px 10px; font-weight: bold; color: ${sevColor};"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${sevColor}; margin-right:8px; box-shadow: 0 0 8px ${sevColor};"></span>${a.sev}</td>
-        <td style="padding: 12px 10px; font-family: var(--mono);">${escapeHTML(a.type)}</td>
-        <td style="padding: 12px 10px; color: var(--accent); font-family: var(--mono); font-size: 0.8rem;">${getDeviceIcon(a.target)} ${escapeHTML(a.target)}</td>
-        <td style="padding: 12px 10px; color: var(--text); line-height: 1.4;">${escapeHTML(a.desc)}</td>
+      <tr class="anomaly-row" data-anomaly-ip="${escapeAttr(a.ip || '')}" data-anomaly-idx="${i}">
+        <td><span class="sev-pill" style="background:${sevBgColor}; color:${sevColor};"><span class="sev-dot" style="background:${sevColor};"></span>${a.sev}</span></td>
+        <td style="font-family: var(--mono); font-weight: 600;">${escapeHTML(a.type)}</td>
+        <td style="color: var(--primary); font-family: var(--mono); font-size: .8rem; font-weight: 600;">${getDeviceIcon(a.target)} ${escapeHTML(a.target)}</td>
+        <td style="color: var(--text-2); line-height: 1.45;">${escapeHTML(a.desc)}</td>
       </tr>
     `;
   });

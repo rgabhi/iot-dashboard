@@ -6,7 +6,7 @@
   <title>IoT Network Analytics — PCAP Visualizer</title>
   <meta name="description" content="3D interactive network packet flow visualizer for PCAP captures. Real-time animated packet flow between network nodes." />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=refined-light-4" />
 
   <script src="https://cdn.jsdelivr.net/npm/three@0.134.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.134.0/examples/js/controls/OrbitControls.js"></script>
@@ -19,8 +19,28 @@
 
   <!-- ══ 3D Canvas ══ -->
   <main id="main-stage" class="layout-dashboard">
-    <nav id="top-nav" class="material-tabs" style="grid-column: 1 / -1; display: flex; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(0,0,0,0.1); margin-bottom: 10px;">
-      <button class="nav-btn active" data-view="dashboard">Dashboard (Overview)</button>
+    <header id="app-header" class="app-header">
+      <div class="app-brand">
+        <div class="app-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+            <circle cx="4.5" cy="6" r="1.6" fill="currentColor" opacity=".85"/>
+            <circle cx="19.5" cy="6" r="1.6" fill="currentColor" opacity=".85"/>
+            <circle cx="4.5" cy="18" r="1.6" fill="currentColor" opacity=".85"/>
+            <circle cx="19.5" cy="18" r="1.6" fill="currentColor" opacity=".85"/>
+            <path d="M6 7L11 11M18 7L13 11M6 17L11 13M18 17L13 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+          </svg>
+        </div>
+        <div>
+          <h1>IoT Network Analytics</h1>
+          <p>ELL8224 · Information Visualization · Project 2</p>
+        </div>
+      </div>
+      <div class="app-team">Abhinav Gupta &amp; Shreshth Verma</div>
+    </header>
+
+    <nav id="top-nav" class="material-tabs">
+      <button class="nav-btn active" data-view="dashboard">Overview</button>
       <button class="nav-btn" data-view="card-topology">Topology</button>
       <button class="nav-btn" data-view="card-geomap">Geo Map</button>
       <button class="nav-btn" data-view="card-heartbeat">Heartbeat</button>
@@ -30,17 +50,81 @@
     </nav>
 
     <!-- Row 1 & 2: Left Side -->
-    <div id="card-topology" class="card" style="position: relative;">
+    <div id="card-topology" class="card topology-card" style="position: relative;">
       <section id="canvas-container" data-viz-panel="topology" aria-label="3D packet topology" style="height: 100%; display: block;"></section>
+
+      <div class="topology-overview-strip" aria-hidden="true">
+        <div>
+          <div class="topology-overview-kicker">Topology Snapshot</div>
+          <div class="topology-overview-title">Device traffic graph</div>
+        </div>
+        <div class="topology-overview-metrics">
+          <span><strong id="topology-mini-hosts">—</strong> hosts</span>
+          <span><strong id="topology-mini-packets">—</strong> packets</span>
+          <span><strong id="topology-mini-protos">—</strong> protocols</span>
+        </div>
+      </div>
       
-      <!-- Legend -->
-      <div id="legend">
-        <div class="leg-title">Protocol Legend</div>
-        <div id="legend-items"></div>
+      <div class="topology-hud-left">
+        <!-- Legend -->
+        <div id="legend">
+          <div class="leg-title">Protocol Legend</div>
+          <div id="legend-items"></div>
+        </div>
+
+        <!-- Packet counter overlay -->
+        <div id="packet-ticker"></div>
       </div>
 
-      <!-- Packet counter overlay -->
-      <div id="packet-ticker"></div>
+      <div class="topology-control-dock" aria-label="Topology controls">
+        <div class="topology-control-row">
+          <!-- View Mode -->
+          <div class="section topology-control-card sidebar-topology">
+            <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Layout</div>
+            <div class="view-toggle">
+              <button class="view-btn active" id="view-topology" data-mode="topology">Force 3D</button>
+              <button class="view-btn" id="view-ring" data-mode="ring">Ring</button>
+              <button class="view-btn" id="view-geo" data-mode="geo">Subnet</button>
+            </div>
+          </div>
+
+          <!-- Search -->
+          <div class="section topology-control-card topology-search-card sidebar-topology">
+            <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span> Find Host</div>
+            <div class="topology-search-row">
+              <input class="search-input" id="search-input" type="text" placeholder="e.g. 192.168.1.100" />
+              <button class="reset-btn" id="reset-btn" title="Reset camera">↺</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Protocol Filters -->
+        <div class="section topology-control-card topology-protocol-card sidebar-common">
+          <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span> Protocol Filter</div>
+          <div class="proto-grid" id="proto-grid"></div>
+        </div>
+
+        <!-- Playback -->
+        <div class="section topology-control-card topology-playback-card sidebar-topology">
+          <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span> Time Playback</div>
+          <div class="playback-row">
+            <button class="play-btn" id="play-btn" title="Play/Pause">▶</button>
+            <button class="play-btn" id="replay-btn" title="Replay from start" style="font-size:.7rem">↺</button>
+            <select class="speed-select" id="speed-select">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="5">5×</option>
+              <option value="10">10×</option>
+            </select>
+            <span id="time-display">0.00 s</span>
+          </div>
+          <div class="slider-wrap">
+            <input type="range" id="time-slider" min="0" max="1000" value="0" />
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Row 1: Right Side Top -->
@@ -69,55 +153,55 @@
     <div id="card-heartbeat" class="card">
       <section class="insight-panel" data-viz-panel="heartbeat" style="height: 100%; display: flex; flex-direction: column;">
         <div style="display:flex; flex-direction:column; height: 100%;">
-          <div class="geo-topline" style="margin-bottom: 20px;">
+          <div class="geo-topline" style="margin-bottom: 16px;">
             <div>
               <div class="insight-kicker">Heartbeat Time-Series</div>
-              <h2>Per-IP Packet Rhythm (EKG)</h2>
+              <h2>Per-IP Packet Rhythm</h2>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <label class="field-label" style="margin:0;" for="heartbeat-ip-select">Select Target IP</label>
-              <select id="heartbeat-ip-select" class="iface-input" style="width: 240px;">
-                <option value="">Loading...</option>
+            <div class="toolbar-row">
+              <label class="field-label" for="heartbeat-ip-select">Target IP</label>
+              <select id="heartbeat-ip-select" class="iface-input">
+                <option value="">Loading…</option>
               </select>
-              <label class="heartbeat-overlay-toggle" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.75rem;color:var(--dim);">
-                <input type="checkbox" id="heartbeat-overlay-check" style="accent-color:var(--accent);" />
+              <label class="heartbeat-overlay-toggle">
+                <input type="checkbox" id="heartbeat-overlay-check" />
                 <span>Multi-Overlay</span>
               </label>
               <div id="heartbeat-overlay-chips" class="overlay-chips" style="display:none;"></div>
             </div>
           </div>
-          <div id="heartbeat-chart" style="width: 100%; flex: 1; min-height: 250px; background: rgba(0,0,0,0.02); border: 1px solid var(--border); border-radius: 8px;"></div>
-          <div class="insight-grid" id="heartbeat-summary" style="margin-top: 20px;"></div>
+          <div id="heartbeat-chart" style="width: 100%; flex: 1; min-height: 250px;"></div>
+          <div class="insight-grid" id="heartbeat-summary" style="margin-top: 16px;"></div>
         </div>
       </section>
     </div>
 
     <!-- Row 3: Full Width or Left -->
     <div id="card-rivers" class="card">
-      <section class="insight-panel" data-viz-panel="rivers" style="height: 100%; display: flex; flex-direction: column;">
+      <section class="insight-panel" data-viz-panel="rivers" style="height: 100%; display: flex; flex-direction: column; padding: 0;">
         <div class="rivers-view" style="flex: 1; display: flex; flex-direction: column;">
           <div class="geo-topline">
             <div>
               <div class="insight-kicker">Volume-Speed Rivers</div>
-              <h2>Traffic Volume & Speed</h2>
+              <h2>Traffic Volume &amp; Speed</h2>
             </div>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <label class="field-label" style="margin:0;" for="river-mode-select">Group by</label>
-              <select id="river-mode-select" class="iface-input" style="width:160px;">
+            <div class="toolbar-row">
+              <label class="field-label" for="river-mode-select">Group by</label>
+              <select id="river-mode-select" class="iface-input">
                 <option value="host">Individual Host</option>
                 <option value="country" selected>Country</option>
                 <option value="protocol">Protocol</option>
               </select>
             </div>
           </div>
-          <div id="river-chart" style="width:100%; flex:1; min-height:300px; background:rgba(0,0,0,0.02); border:1px solid var(--border); border-radius:8px;"></div>
-          <div class="river-time-controls" style="margin-top:14px; display:flex; align-items:center; gap:14px;">
-            <span class="field-label" style="margin:0; min-width:70px;">Time Window</span>
-            <input type="range" id="river-time-slider" min="0" max="100" value="100" style="flex:1; accent-color:var(--accent);" />
-            <span id="river-time-label" style="font-family:var(--mono); font-size:.72rem; color:var(--dim); min-width:80px;">Full capture</span>
-            <button id="river-animate-btn" class="btn-action" style="font-size:.68rem; padding:4px 10px;">▶ Animate</button>
+          <div id="river-chart" style="width:100%; flex:1; min-height:300px;"></div>
+          <div class="river-time-controls">
+            <span class="field-label" style="margin:0; min-width:80px;">Time Window</span>
+            <input type="range" id="river-time-slider" min="0" max="100" value="100" style="flex:1;" />
+            <span id="river-time-label" style="font-family:var(--mono); font-size:.72rem; color:var(--muted); min-width:90px; font-weight: 600;">Full capture</span>
+            <button id="river-animate-btn" class="btn-action">▶ Animate</button>
           </div>
-          <div class="insight-grid" id="river-summary" style="margin-top:14px;"></div>
+          <div class="insight-grid" id="river-summary" style="margin-top:12px;"></div>
         </div>
       </section>
     </div>
@@ -128,24 +212,24 @@
         <div class="insight-shell" style="max-width: 100%; min-height: auto; flex: 1; justify-content: flex-start;">
           <div class="insight-kicker">TCP Metadata Fingerprints</div>
           <h2>Handshake-Based Identity</h2>
-          <p>This tab reconstructs device fingerprints from TCP SYN packets based solely on network layer metadata. Select a handshake to visualize its profile.</p>
-          <div style="display:flex; gap: 20px; margin-top:20px; flex-wrap: wrap; flex: 1;">
-            <div style="flex: 1; min-width: 350px; overflow-y:auto; max-height:450px; background: rgba(0,0,0,0.02); border: 1px solid var(--border); border-radius: 8px;">
-              <table id="tls-fingerprint-table" style="width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.8rem; text-align: left;">
+          <p>Device fingerprints reconstructed from TCP SYN packets using only network-layer metadata. Select a handshake to visualize its profile.</p>
+          <div class="tls-split">
+            <div class="tls-table-wrap">
+              <table id="tls-fingerprint-table">
                 <thead>
-                  <tr style="border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.05);">
-                    <th style="padding: 10px;">Time</th>
-                    <th style="padding: 10px;">Source IP</th>
-                    <th style="padding: 10px;">Dest IP</th>
-                    <th style="padding: 10px;">Fingerprint</th>
+                  <tr>
+                    <th>Time</th>
+                    <th>Source IP</th>
+                    <th>Dest IP</th>
+                    <th>Fingerprint</th>
                   </tr>
                 </thead>
                 <tbody id="tls-fingerprint-body">
-                  <tr><td colspan="4" style="padding: 10px; color: var(--dim);">No TCP handshakes analyzed yet.</td></tr>
+                  <tr><td colspan="4" style="padding: 12px; color: var(--muted);">No TCP handshakes analyzed yet.</td></tr>
                 </tbody>
               </table>
             </div>
-            <div style="flex: 1; min-width: 350px; background: rgba(0,0,0,0.02); border: 1px solid var(--border); border-radius: 8px; min-height:300px;" id="tls-radar-chart">
+            <div class="tls-radar-wrap" id="tls-radar-chart">
               <!-- echarts radar container -->
             </div>
           </div>
@@ -159,26 +243,32 @@
         <div class="insight-shell" style="max-width: 100%; min-height: auto; flex: 1; justify-content: flex-start;">
           <div class="insight-kicker">Anomaly Alert Feed</div>
           <h2>Suspicious Traffic Signals</h2>
-          <p>This automated triage feed detects unusual network behaviors like port scanning, huge data transfers, and communication on known suspicious ports.</p>
-          <div id="anomaly-timeline-chart" style="width:100%; height:120px; margin-bottom:16px; flex-shrink: 0;"></div>
-          <div style="overflow-y:auto; flex: 1; background: rgba(0,0,0,0.02); border: 1px solid var(--border); border-radius: 8px; min-height: 200px;">
-            <table id="anomaly-table" style="width: 100%; border-collapse: collapse; font-family: var(--font); font-size: 0.85rem; text-align: left;">
+          <p>Automated triage detecting port scans, large data transfers, and communication on known suspicious ports.</p>
+          <div id="anomaly-timeline-chart" style="width:100%; height:120px; margin-bottom:14px; flex-shrink: 0;"></div>
+          <div class="table-wrap" style="flex: 1; min-height: 200px;">
+            <table id="anomaly-table">
               <thead>
-                <tr style="border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.05);">
-                  <th style="padding: 12px 10px; color: var(--dim);">Severity</th>
-                  <th style="padding: 12px 10px; color: var(--dim);">Type</th>
-                  <th style="padding: 12px 10px; color: var(--dim);">Source / Target</th>
-                  <th style="padding: 12px 10px; color: var(--dim);">Description</th>
+                <tr>
+                  <th>Severity</th>
+                  <th>Type</th>
+                  <th>Source / Target</th>
+                  <th>Description</th>
                 </tr>
               </thead>
               <tbody id="anomaly-body">
-                <tr><td colspan="4" style="padding: 15px 10px; color: var(--dim);">Scanning capture for anomalies...</td></tr>
+                <tr><td colspan="4" style="padding: 14px; color: var(--muted);">Scanning capture for anomalies…</td></tr>
               </tbody>
             </table>
           </div>
         </div>
       </section>
     </div>
+
+    <footer id="app-footer" class="app-footer">
+      <span>ELL8224 - Information Visualization</span>
+      <span>IoT Network Analytics course project</span>
+      <span>Abhinav Gupta and Shreshth Verma</span>
+    </footer>
   </main>
 
   <!-- ══ Sidebar ══ -->
@@ -186,13 +276,6 @@
 
     <!-- Header -->
     <div id="header">
-      <div class="sidebar-logo-row">
-        <div class="sidebar-logo-icon">◈</div>
-        <div>
-          <div class="title">IoT Network <span class="title-3d">Analytics</span></div>
-          <div class="subtitle">IoT Network Telemetry Platform</div>
-        </div>
-      </div>
       <div class="sidebar-status-bar">
         <span class="sidebar-status-dot"></span>
         <span id="sidebar-status-text" class="sidebar-status-label">DEMO MODE</span>
@@ -205,7 +288,7 @@
 
     <!-- Upload -->
     <div class="section">
-      <div class="section-label"><span class="sl-icon">⬆</span> Data Source</div>
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></span> Data Source</div>
       <label class="upload-btn" for="file-input" id="upload-label">
         <span class="upload-icon" id="upload-icon">📁</span>
         <span id="upload-text">Upload PCAP / PCAPNG</span>
@@ -233,52 +316,8 @@
       <div id="capture-status">Idle - Capture will auto-simulate if the live backend is unavailable</div>
     </div>
 
-    <!-- View Mode -->
-    <div class="section sidebar-topology">
-      <div class="section-label"><span class="sl-icon">⬡</span> Topology Layout</div>
-      <div class="view-toggle">
-        <button class="view-btn active" id="view-topology" data-mode="topology">Force 3D</button>
-        <button class="view-btn" id="view-ring" data-mode="ring">Ring</button>
-        <button class="view-btn" id="view-geo" data-mode="geo">Subnet</button>
-      </div>
-    </div>
-
-    <!-- Protocol Filters -->
-    <div class="section sidebar-common">
-      <div class="section-label"><span class="sl-icon">⬡</span> Protocol Filter</div>
-      <div class="proto-grid" id="proto-grid"></div>
-    </div>
-
-    <!-- Playback -->
-    <div class="section sidebar-topology">
-      <div class="section-label"><span class="sl-icon">▶</span> Time Playback</div>
-      <div class="playback-row">
-        <button class="play-btn" id="play-btn" title="Play/Pause">▶</button>
-        <button class="play-btn" id="replay-btn" title="Replay from start" style="font-size:.7rem">↺</button>
-        <select class="speed-select" id="speed-select">
-          <option value="0.25">0.25×</option>
-          <option value="0.5">0.5×</option>
-          <option value="1" selected>1×</option>
-          <option value="2">2×</option>
-          <option value="5">5×</option>
-          <option value="10">10×</option>
-        </select>
-        <span id="time-display">0.00 s</span>
-      </div>
-      <div class="slider-wrap">
-        <input type="range" id="time-slider" min="0" max="1000" value="0" />
-      </div>
-    </div>
-
-    <!-- Search -->
-    <div class="section sidebar-topology">
-      <div class="section-label"><span class="sl-icon">⊹</span> Search Host</div>
-      <input class="search-input" id="search-input" type="text" placeholder="e.g. 192.168.1.100" />
-      <button class="reset-btn" id="reset-btn">↺ Reset Camera</button>
-    </div>
-
     <div class="section sidebar-geo" style="display:none;">
-      <div class="section-label"><span class="sl-icon">◎</span> Geo Filters</div>
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span> Geo Filters</div>
       <label class="field-label" for="geo-country-select">Country</label>
       <select class="iface-input" id="geo-country-select">
         <option value="">All countries</option>
@@ -300,7 +339,7 @@
 
     <!-- Global Stats -->
     <div class="section" id="stats-section">
-      <div class="section-label"><span class="sl-icon">≡</span> Capture Statistics</div>
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg></span> Capture Statistics</div>
       <div class="stats-grid" id="stats-grid">
         <div class="stat-card">
           <div class="stat-value" id="stat-packets">—</div>
@@ -323,13 +362,13 @@
 
     <!-- Selected Host Info -->
     <div class="section sidebar-topology" id="host-info-section" style="display:none;">
-      <div class="section-label"><span class="sl-icon">◉</span> Selected Host</div>
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span> Selected Host</div>
       <div id="info-panel"></div>
     </div>
 
     <!-- Recent Packets -->
     <div class="section sidebar-topology" id="log-section" style="display:none;">
-      <div class="section-label"><span class="sl-icon">≡</span> Packet Log <span id="log-filter-label" style="color:var(--accent);font-size:.65rem;"></span></div>
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg></span> Packet Log <span id="log-filter-label" style="color:var(--primary);font-size:.65rem;"></span></div>
       <div style="overflow-x:auto;">
         <table id="packet-log-table">
           <thead><tr><th>Proto</th><th>From</th><th>To</th><th>Bytes</th></tr></thead>
@@ -386,6 +425,6 @@
 <!-- Scripts -->
 <script src="js/network_data.js"></script>
 <script src="js/pcap_parser.js"></script>
-<script src="js/main.js"></script>
+<script src="js/main.js?v=material-theme-3"></script>
 </body>
 </html>
