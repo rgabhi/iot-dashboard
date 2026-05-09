@@ -74,6 +74,7 @@ let hostSpheres        = [];    // flat list for raycasting
 let timePlane          = null;
 let timeRings          = [];
 let connectionLines    = [];    // persistent edge lines
+let movingGrid         = null;  // animated floor grid
 let playbackTime       = 0;
 let isPlaying          = false;
 let playbackSpeed      = 1;
@@ -178,6 +179,7 @@ function clearGlobalFilter() {
 }
 
 function updateFilterBadge() {
+  const header = document.getElementById('header');
   const badge = document.getElementById('global-filter-badge');
   const text = document.getElementById('global-filter-text');
   if (!badge || !text) return;
@@ -187,9 +189,11 @@ function updateFilterBadge() {
   if (GLOBAL_FILTER.timeRange) parts.push(`Time: ${(GLOBAL_FILTER.timeRange[0]*100).toFixed(0)}%-${(GLOBAL_FILTER.timeRange[1]*100).toFixed(0)}%`);
   if (parts.length) {
     text.textContent = `FILTER: ${parts.join(' | ')}`;
+    if (header) header.style.display = 'block';
     badge.style.display = 'flex';
   } else {
     badge.style.display = 'none';
+    if (header) header.style.display = 'none';
   }
 }
 
@@ -238,13 +242,13 @@ function init() {
   if (webglOK) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(canvasW(), canvasH());
-    renderer.setClearColor(0xf8fbff, 1);
+    renderer.setClearColor(0x0B1120, 1);
     renderer.shadowMap.enabled = true;
     container.appendChild(renderer.domElement);
 
     // Scene
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xf8fbff, 0.010);
+    scene.fog = new THREE.FogExp2(0x0B1120, 0.012);
 
     // Camera
     camera = new THREE.PerspectiveCamera(52, canvasW() / canvasH(), 0.1, 400);
@@ -362,10 +366,13 @@ function addStarfield() {
 }
 
 function addGrid() {
-  const size = 50; const divs = 30;
-  const grid = new THREE.GridHelper(100, 20, 0x90caf9, 0xdbe6f0);
-  grid.position.y = -0.1;
+  const grid = new THREE.GridHelper(250, 60, 0x374151, 0x1f2937);
+  grid.position.y = -3;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.4;
+  grid.material.blending = THREE.AdditiveBlending;
   scene.add(grid);
+  movingGrid = grid;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -589,27 +596,42 @@ function clearScene() {
   if (!scene) return;  // No WebGL — skip 3D cleanup
   // Dispose packet objects
   packetObjs.forEach(o => {
-    if (o.arc)  { scene.remove(o.arc);  o.arc.geometry.dispose();  o.arc.material.dispose();  }
-    o.trail.forEach(t => { scene.remove(t); t.material.dispose(); });
-    if (o.bead) { scene.remove(o.bead); o.bead.material.dispose(); }
+    disposeSceneObject(o.arc);
+    o.trail.forEach(disposeSceneObject);
+    disposeSceneObject(o.bead);
   });
   packetObjs = [];
 
   // Dispose host nodes
   hostSpheres = [];
   Object.values(hostNodeMap).forEach(n => {
-    ['sphere','glow','label','ring'].forEach(k => n[k] && scene.remove(n[k]));
+    ['sphere','glow','label','ring','wireShell'].forEach(k => disposeSceneObject(n[k]));
   });
   hostNodeMap = {};
 
   // Dispose timeline
-  timeRings.forEach(r => scene.remove(r));
+  timeRings.forEach(disposeSceneObject);
   timeRings = [];
-  if (timePlane) { scene.remove(timePlane); if (timePlane.rimMesh) scene.remove(timePlane.rimMesh); timePlane = null; }
+  if (timePlane) {
+    disposeSceneObject(timePlane.rimMesh);
+    disposeSceneObject(timePlane);
+    timePlane = null;
+  }
 
   // Dispose connection lines
-  connectionLines.forEach(l => { scene.remove(l); l.geometry.dispose(); l.material.dispose(); });
+  connectionLines.forEach(disposeSceneObject);
   connectionLines = [];
+}
+
+function disposeSceneObject(obj) {
+  if (!obj || !scene) return;
+  scene.remove(obj);
+  if (obj.geometry?.dispose && obj.geometry !== sharedBeadGeo) obj.geometry.dispose();
+  const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+  materials.filter(Boolean).forEach(mat => {
+    if (mat.map?.dispose) mat.map.dispose();
+    if (mat.dispose) mat.dispose();
+  });
 }
 
 function hostActivityScore(ip, stats = currentData?.hostStats || {}) {
@@ -650,8 +672,8 @@ function createHostNodes(hosts, meta, stats, packets) {
     const sg = new THREE.SphereGeometry(nr, CFG.SPHERE_SEGS, CFG.SPHERE_SEGS);
     const sm = new THREE.MeshStandardMaterial({
       color: nodeColor, emissive: nodeColor,
-      emissiveIntensity: 0.3,
-      roughness: 0.25, metalness: 0.7,
+      emissiveIntensity: 0.6,
+      roughness: 0.1, metalness: 0.9,
     });
     const sphere = new THREE.Mesh(sg, sm);
     sphere.position.copy(pos);
@@ -664,8 +686,9 @@ function createHostNodes(hosts, meta, stats, packets) {
     const glowMat = new THREE.MeshBasicMaterial({
       color: nodeColor,
       transparent: true,
-      opacity: 0.09,
+      opacity: 0.25,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
     const glow = new THREE.Mesh(glowGeo, glowMat);
     glow.position.copy(pos);
@@ -684,7 +707,20 @@ function createHostNodes(hosts, meta, stats, packets) {
     const label = makeLabel(name, ip, pos);
     scene.add(label);
 
-    hostNodeMap[ip] = { sphere, glow, label, ring };
+    // Holographic wireframe shell
+    const wireGeo = new THREE.SphereGeometry(nr * 1.15, 8, 8);
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: nodeColor,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.15,
+      blending: THREE.AdditiveBlending
+    });
+    const wireShell = new THREE.Mesh(wireGeo, wireMat);
+    wireShell.position.copy(pos);
+    scene.add(wireShell);
+
+    hostNodeMap[ip] = { sphere, glow, label, ring, wireShell };
   });
 }
 
@@ -749,23 +785,47 @@ function makeLabel(name, ip, pos) {
 //  CONNECTION LINES (persistent edges)
 // ═══════════════════════════════════════════════════════════════
 function createConnectionLines(packets) {
-  const seen = new Set();
+  const edgeStats = {};
+
+  // First pass: gather stats per edge to determine dominant protocol and volume
   packets.forEach(p => {
-    const sp = hostPosMap[p.src], dp = hostPosMap[p.dst];
-    if (!sp || !dp || p.src === p.dst) return;
     const key = [p.src, p.dst].sort().join('|');
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (!edgeStats[key]) edgeStats[key] = { count: 0, protocols: {} };
+    edgeStats[key].count++;
+    edgeStats[key].protocols[p.protocol] = (edgeStats[key].protocols[p.protocol] || 0) + 1;
+  });
+
+  const maxVolume = Math.max(...Object.values(edgeStats).map(e => e.count), 1);
+
+  Object.keys(edgeStats).forEach(key => {
+    const [src, dst] = key.split('|');
+    const sp = hostPosMap[src], dp = hostPosMap[dst];
+    if (!sp || !dp) return;
+
+    // Find dominant protocol for this specific edge
+    const edgeData = edgeStats[key];
+    const topProto = Object.keys(edgeData.protocols).reduce((a, b) => edgeData.protocols[a] > edgeData.protocols[b] ? a : b);
+
+    // Scale opacity based on volume (minimum 0.1, max 0.6)
+    const edgeOpacity = 0.1 + (edgeData.count / maxVolume) * 0.5;
 
     const pts = [
       sp.clone(),
       new THREE.Vector3((sp.x+dp.x)/2, Math.max(sp.y,dp.y) + 1.5, (sp.z+dp.z)/2),
       dp.clone()
     ];
-    const curve  = new THREE.QuadraticBezierCurve3(pts[0], pts[1], pts[2]);
-    const geo    = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
-    const mat    = new THREE.LineBasicMaterial({ color: 0x999999, transparent: true, opacity: 0.22 });
-    const line   = new THREE.Line(geo, mat);
+    const curve = new THREE.QuadraticBezierCurve3(pts[0], pts[1], pts[2]);
+    const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
+
+    // Use the protocol color and Additive Blending for a glowing fiber-optic look
+    const mat = new THREE.LineBasicMaterial({
+      color: protoColor(topProto),
+      transparent: true,
+      opacity: edgeOpacity,
+      blending: THREE.AdditiveBlending
+    });
+
+    const line = new THREE.Line(geo, mat);
     scene.add(line);
     connectionLines.push(line);
   });
@@ -864,13 +924,13 @@ function createPacketArcs(packets) {
     const curve  = new THREE.QuadraticBezierCurve3(p0, ctrl, p2);
     const pts    = curve.getPoints(32);
     const arcGeo = new THREE.BufferGeometry().setFromPoints(pts);
-    const arcMat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.5 });
+    const arcMat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending });
     const arc    = new THREE.Line(arcGeo, arcMat);
     arc.visible  = protoEnabled[pkt.protocol] !== false;
     scene.add(arc);
 
     // Main bead
-    const bMat  = new THREE.MeshBasicMaterial({ color: col });
+    const bMat  = new THREE.MeshBasicMaterial({ color: col, blending: THREE.AdditiveBlending });
     const bead  = new THREE.Mesh(sharedBeadGeo, bMat.clone());
     bead.position.copy(p0);
     bead.visible = false;
@@ -879,7 +939,7 @@ function createPacketArcs(packets) {
     // Trail spheres
     const trail = [];
     for (let t = 0; t < CFG.TRAIL_LEN; t++) {
-      const tm = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0 });
+      const tm = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
       const ts = new THREE.Mesh(sharedBeadGeo, tm);
       ts.position.copy(p0);
       ts.visible = false;
@@ -982,6 +1042,7 @@ function animate() {
   Object.entries(hostNodeMap).forEach(([ip, n]) => {
     if (n.glow) n.glow.material.opacity = ip === selectedIP ? 0.28 : pulse;
     if (n.ring) n.ring.rotation.z += 0.004;
+    if (n.wireShell) n.wireShell.rotation.y -= 0.005;
     if (n.sphere && ip === selectedIP) {
       n.sphere.material.emissiveIntensity = 0.6 + 0.3 * Math.sin(now * 0.005);
     }
@@ -1001,6 +1062,11 @@ function animate() {
     }
   } else {
     if (hoveredIP) { hoveredIP = null; tip.style.display = 'none'; }
+  }
+
+  // --- DYNAMIC TRON GRID ---
+  if (movingGrid) {
+    movingGrid.position.z = (movingGrid.position.z + (dt * 2)) % 4.16;
   }
 
   renderer.render(scene, camera);
@@ -1118,7 +1184,7 @@ function fillTooltip(ip) {
 function updateInfoPanel(ip) {
   const sec = document.getElementById('host-info-section');
   const logSec = document.getElementById('log-section');
-  const canShowInspector = activeView === 'card-topology';
+  const canShowInspector = activeView === 'card-topology' || activeView === 'dashboard';
   if (!ip || !currentData || !canShowInspector) {
     sec.dataset.visible = 'false';
     sec.style.display = 'none';
@@ -1133,29 +1199,73 @@ function updateInfoPanel(ip) {
   logSec.dataset.visible = 'true';
   logSec.style.display = 'block';
 
-  const pkts  = currentData.packets;
-  const sent  = pkts.filter(p => p.src === ip).length;
-  const recv  = pkts.filter(p => p.dst === ip).length;
+  const pkts = currentData.packets;
+  const sent = pkts.filter(p => p.src === ip).length;
+  const recv = pkts.filter(p => p.dst === ip).length;
   const bytes = pkts.filter(p => p.src === ip || p.dst === ip).reduce((s,p) => s+(p.length||0),0);
-  const protos= {};
+
+  const protos = {};
   pkts.filter(p => p.src === ip || p.dst === ip).forEach(p => protos[p.protocol]=(protos[p.protocol]||0)+1);
-  const protoStr = Object.entries(protos).sort((a,b)=>b[1]-a[1]).slice(0,4)
-    .map(e=>`<span style="color:${protoHex(e[0])};font-size:.7rem">${e[0]}</span>(${e[1]})`).join(' ');
-  const name  = (currentData.hostMeta||{})[ip]||ip;
+  const topProtosArr = Object.entries(protos).sort((a,b)=>b[1]-a[1]);
+  const topProto = topProtosArr[0] ? topProtosArr[0][0] : 'Unknown';
+
+  const protoStr = topProtosArr.slice(0,3)
+    .map(e=>`<span style="color:${protoHex(e[0])};font-weight:700;">${e[0]}</span><span style="font-size:0.75rem;color:var(--muted)">(${e[1]})</span>`).join(' &nbsp;');
+
+  const name = (currentData.hostMeta||{})[ip]||ip;
   const peers = new Set();
   pkts.filter(p => p.src===ip||p.dst===ip).forEach(p=>peers.add(p.src===ip?p.dst:p.src));
 
+  // --- INFERENCE ENGINE ---
+  let role = "Endpoint Device";
+  let roleColor = "var(--text)";
+
+  if (ip.endsWith('.1') || ip.endsWith('.254')) {
+    role = "Network Gateway / Router";
+    roleColor = "var(--info)";
+  } else if (topProto === 'DNS') {
+    role = "DNS Resolver";
+    roleColor = protoHex('DNS');
+  } else if (sent > recv * 5 && bytes > 100000) {
+    role = "Heavy Media Streamer / Sender";
+    roleColor = "var(--warning)";
+  } else if (recv > sent * 5) {
+    role = "Data Consumer / Client";
+  } else if (peers.size > 15) {
+    role = "Hub / Central Node";
+    roleColor = "var(--accent2)";
+  }
+
+  // Activity state
+  const duration = currentData.meta?.duration || captureDuration || 1;
+  const pktsPerSec = ((sent + recv) / duration).toFixed(1);
+  let status = pktsPerSec > 50 ? "High Activity" : pktsPerSec < 2 ? "Idle / Standby" : "Normal Traffic";
+  let statusColor = pktsPerSec > 50 ? "var(--danger)" : pktsPerSec < 2 ? "var(--muted)" : "var(--success)";
+
   document.getElementById('info-panel').innerHTML = `
-    <div class="info-host">
-      <div class="info-host-ip">${ip}</div>
-      <div class="info-host-name">${name !== ip ? name : ''}</div>
+    <div class="info-host" style="margin-bottom: 12px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+        <div>
+          <div class="info-host-ip">${ip}</div>
+          <div class="info-host-name">${name !== ip ? name : 'Unknown Device'}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:0.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em;">Inferred Role</div>
+          <div style="font-size:0.85rem; font-weight:700; color:${roleColor};">${role}</div>
+        </div>
+      </div>
     </div>
+
+    <div style="padding: 10px; background: var(--surface-3); border-radius: 8px; margin-bottom: 12px; display:flex; justify-content:space-between; align-items:center;">
+       <span style="font-size:0.8rem; color:var(--text-2); font-weight:600;">Status</span>
+       <span style="font-size:0.8rem; font-weight:700; padding: 2px 8px; border-radius: 12px; background: rgba(255,255,255,0.1); color:${statusColor};">${status} (${pktsPerSec} p/s)</span>
+    </div>
+
     <div class="info-rows">
-      <div class="info-row"><span class="k">Sent pkts</span><span class="v">${sent}</span></div>
-      <div class="info-row"><span class="k">Recv pkts</span><span class="v">${recv}</span></div>
-      <div class="info-row"><span class="k">Total bytes</span><span class="v">${fmtBytes(bytes)}</span></div>
-      <div class="info-row"><span class="k">Peers</span><span class="v">${peers.size}</span></div>
-      <div class="info-row"><span class="k">Protocols</span><span class="v">${protoStr}</span></div>
+      <div class="info-row"><span class="k">Traffic Volume</span><span class="v">${fmtBytes(bytes)}</span></div>
+      <div class="info-row"><span class="k">Packets (In/Out)</span><span class="v">${recv} / ${sent}</span></div>
+      <div class="info-row"><span class="k">Connected Peers</span><span class="v">${peers.size}</span></div>
+      <div class="info-row"><span class="k">Top Protocols</span><span class="v">${protoStr}</span></div>
     </div>`;
 }
 
@@ -1168,12 +1278,25 @@ function updateStats(packets, hosts, protoSet) {
   document.getElementById('stat-dur').textContent     = captureDuration.toFixed(1);
   document.getElementById('stat-protos').textContent  = protoSet.size;
 
-  const miniHosts = document.getElementById('topology-mini-hosts');
-  const miniPackets = document.getElementById('topology-mini-packets');
-  const miniProtos = document.getElementById('topology-mini-protos');
-  if (miniHosts) miniHosts.textContent = hosts.length;
-  if (miniPackets) miniPackets.textContent = packets.length.toLocaleString();
-  if (miniProtos) miniProtos.textContent = protoSet.size;
+  // Topology overview strip — unique insights (not duplicated from sidebar)
+  const miniTopProto = document.getElementById('topology-mini-topproto');
+  const miniVolume = document.getElementById('topology-mini-volume');
+  const miniSpan = document.getElementById('topology-mini-span');
+
+  if (miniTopProto) {
+    // Find top protocol by packet count
+    const protoCounts = {};
+    packets.forEach(p => { protoCounts[p.protocol] = (protoCounts[p.protocol] || 0) + 1; });
+    const sorted = Object.entries(protoCounts).sort((a, b) => b[1] - a[1]);
+    miniTopProto.textContent = sorted.length ? sorted[0][0] : '—';
+  }
+  if (miniVolume) {
+    const totalBytes = packets.reduce((sum, p) => sum + (p.length || 0), 0);
+    miniVolume.textContent = fmtBytes(totalBytes);
+  }
+  if (miniSpan) {
+    miniSpan.textContent = captureDuration.toFixed(1) + 's';
+  }
 }
 
 function updatePacketLog(pkts) {
@@ -1465,12 +1588,21 @@ function setupHybridNav() {
       updateSidebarForTab(targetView);
       refreshHostInspector();
       syncTopologyPresentation();
+      refreshViewPanels(targetView);
 
       // Trigger window resize to force ECharts/Canvas to adjust
       window.dispatchEvent(new Event('resize'));
     });
   });
   document.body.dataset.activeView = activeView;
+}
+
+function refreshViewPanels(view) {
+  if (view === 'dashboard' || view === 'card-geomap') renderGeoMap();
+  if (view === 'dashboard' || view === 'card-heartbeat') renderHeartbeatChart();
+  if (view === 'dashboard' || view === 'card-rivers') renderRivers();
+  if (view === 'card-tls') renderTLSFingerprints();
+  if (view === 'card-anomalies') renderAnomalies();
 }
 
 function refreshHostInspector() {
@@ -1491,12 +1623,29 @@ function updateSidebarForTab(view = activeView) {
     el.style.display = showGeoControls ? 'block' : 'none';
   });
 
-  const showHostInspector = view === 'card-topology';
+  document.querySelectorAll('.sidebar-heartbeat').forEach(el => {
+    el.style.display = view === 'card-heartbeat' ? 'block' : 'none';
+  });
+
+  document.querySelectorAll('.sidebar-tls').forEach(el => {
+    el.style.display = view === 'card-tls' ? 'block' : 'none';
+  });
+
+  document.querySelectorAll('.sidebar-anomalies').forEach(el => {
+    el.style.display = view === 'card-anomalies' ? 'block' : 'none';
+  });
+
+  const showHostInspector = view === 'card-topology' || view === 'dashboard';
   ['host-info-section', 'log-section'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.style.display = showHostInspector && el.dataset.visible === 'true' ? 'block' : 'none';
   });
+
+  const commandBar = document.getElementById('topology-command-bar');
+  if (commandBar) {
+    commandBar.style.display = view === 'card-topology' ? 'flex' : 'none';
+  }
 }
 
 function setupHeartbeatControls() {
@@ -1560,6 +1709,7 @@ function renderHeartbeatChart() {
   if (typeof echarts === 'undefined') return;
   const container = document.getElementById('heartbeat-chart');
   if (!container) return;
+  const compactDashboard = activeView === 'dashboard';
   
   if (!heartbeatChart) {
     heartbeatChart = echarts.init(container);
@@ -1629,35 +1779,63 @@ function renderHeartbeatChart() {
     tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
     legend: targetIPs.length > 1 ? {
       data: series.map(s => s.name),
-      textStyle: { color: '#64748B', fontSize: 11, fontFamily: 'Inter, sans-serif' },
+      textStyle: { color: '#9CA3AF', fontSize: compactDashboard ? 10 : 13, fontFamily: 'Inter, sans-serif' },
       top: 5,
       type: 'scroll',
     } : undefined,
-    grid: { left: '3%', right: '4%', bottom: '15%', top: targetIPs.length > 1 ? '12%' : '5%', containLabel: true },
+    grid: {
+      left: compactDashboard ? '1%' : '3%',
+      right: compactDashboard ? '3%' : '4%',
+      bottom: compactDashboard ? '4%' : 72,
+      top: targetIPs.length > 1 ? (compactDashboard ? '16%' : '12%') : (compactDashboard ? '4%' : '5%'),
+      containLabel: true
+    },
     xAxis: {
       type: 'value',
-      name: 'Time (s)',
+      name: compactDashboard ? '' : 'Time (s)',
       nameLocation: 'middle',
-      nameGap: 30,
-      nameTextStyle: { color: '#64748B', fontSize: 11 },
-      axisLabel: { color: '#64748B', fontSize: 10 },
-      axisLine: { lineStyle: { color: '#CCD3E0' } },
+      nameGap: compactDashboard ? 30 : 42,
+      nameTextStyle: { color: '#9CA3AF', fontSize: 13 },
+      axisLabel: { color: '#9CA3AF', fontSize: compactDashboard ? 10 : 12 },
+      axisLine: { lineStyle: { color: '#374151' } },
       min: 0,
       max: +dur.toFixed(2),
       splitLine: { show: false }
     },
     yAxis: {
       type: 'value',
-      name: 'Packets / sec',
-      nameTextStyle: { color: '#64748B', fontSize: 11 },
-      axisLabel: { color: '#64748B', fontSize: 10 },
+      name: compactDashboard ? '' : 'Packets / sec',
+      nameTextStyle: { color: '#9CA3AF', fontSize: 13 },
+      axisLabel: { color: '#9CA3AF', fontSize: compactDashboard ? 10 : 12 },
       axisLine: { show: false },
-      splitLine: { lineStyle: { color: '#E1E6EF', type: 'dashed' } }
+      splitLine: { lineStyle: { color: '#1F2937', type: 'dashed' } }
     },
-    dataZoom: [
-      { type: 'slider', show: true, bottom: 5, height: 16, textStyle: { color: '#64748B', fontSize: 10 }, borderColor: '#E1E6EF', fillerColor: 'rgba(79,70,229,0.15)', handleStyle: { color: '#4F46E5' } },
-      { type: 'inside' }
-    ],
+    dataZoom: compactDashboard
+      ? [{ type: 'inside' }]
+      : [
+        {
+          type: 'slider',
+          show: true,
+          bottom: 16,
+          height: 24,
+          textStyle: { color: '#9CA3AF', fontSize: 12 },
+          borderColor: '#374151',
+          backgroundColor: '#111827',
+          dataBackground: {
+            lineStyle: { color: '#64748B' },
+            areaStyle: { color: 'rgba(99,102,241,0.16)' }
+          },
+          selectedDataBackground: {
+            lineStyle: { color: '#67E8F9' },
+            areaStyle: { color: 'rgba(6,182,212,0.26)' }
+          },
+          fillerColor: 'rgba(6,182,212,0.16)',
+          handleStyle: { color: '#67E8F9', borderColor: '#0F172A' },
+          moveHandleStyle: { color: '#67E8F9' },
+          emphasis: { handleStyle: { color: '#22D3EE' } }
+        },
+        { type: 'inside' }
+      ],
     series: series
   };
   
@@ -1688,6 +1866,7 @@ function renderTLSFingerprints() {
   if (handshakes.length === 0) {
     tbody.innerHTML = `<tr><td colspan="4" style="padding: 10px; color: var(--dim);">No TCP SYN handshakes found in capture.</td></tr>`;
     if (tlsRadarChart) tlsRadarChart.clear();
+    updateTLSContext(0, 0, 0, []);
     return;
   }
 
@@ -1728,16 +1907,55 @@ function renderTLSFingerprints() {
         row.classList.add('selected-fp');
       }
       updateRadarChart(uniqueArr);
+      updateTLSContext(handshakes.length, uniqueArr.length, selectedFingerprints.size, uniqueArr);
     });
   });
 
   // Render the first one by default if exists
   if (uniqueArr.length > 0) {
     selectedFingerprints.add(0);
-    updateRadarChart(uniqueArr);
     const firstRow = tbody.querySelector('.fp-row');
     if (firstRow) firstRow.classList.add('selected-fp');
+    updateRadarChart(uniqueArr);
+    updateTLSContext(handshakes.length, uniqueArr.length, selectedFingerprints.size, uniqueArr);
   }
+
+  setTimeout(() => tlsRadarChart?.resize(), 80);
+}
+
+function updateTLSContext(handshakeCount = 0, signatureCount = 0, selectedCount = 0, uniqueArr = []) {
+  const handshakesEl = document.getElementById('tls-side-handshakes');
+  const signaturesEl = document.getElementById('tls-side-signatures');
+  const selectedEl = document.getElementById('tls-side-selected');
+  const noteEl = document.getElementById('tls-side-note');
+
+  if (handshakesEl) handshakesEl.textContent = handshakeCount.toLocaleString();
+  if (signaturesEl) signaturesEl.textContent = signatureCount.toLocaleString();
+  if (selectedEl) selectedEl.textContent = selectedCount.toLocaleString();
+  if (!noteEl) return;
+
+  if (handshakeCount === 0) {
+    noteEl.textContent = 'No TCP SYN handshakes were found in this capture, so no handshake fingerprints can be compared yet.';
+    return;
+  }
+
+  if (selectedCount === 0) {
+    noteEl.textContent = 'Select one or more signatures to compare TCP window size, initial TTL, and SYN packet length.';
+    return;
+  }
+
+  const selectedProfiles = Array.from(selectedFingerprints)
+    .map(idx => uniqueArr[idx])
+    .filter(Boolean);
+
+  if (selectedProfiles.length === 1) {
+    const p = selectedProfiles[0];
+    noteEl.textContent = `${p.src} to ${p.dst}: window ${p.tcpWin}, TTL ${p.ipTtl}, SYN length ${p.length}.`;
+    return;
+  }
+
+  const topSources = selectedProfiles.slice(0, 3).map(p => p.src).join(', ');
+  noteEl.textContent = `${selectedProfiles.length} signatures selected for radar comparison. Sources in view: ${topSources}${selectedProfiles.length > 3 ? ', ...' : ''}.`;
 }
 
 function updateRadarChart(uniqueArr) {
@@ -1768,32 +1986,27 @@ function updateRadarChart(uniqueArr) {
 
   const option = {
     backgroundColor: 'transparent',
-    title: {
-      text: 'Comparing Fingerprints',
-      textStyle: { color: '#1E293B', fontSize: 13, fontWeight: 700, fontFamily: 'Plus Jakarta Sans, sans-serif' },
-      left: 'center',
-      top: 8
-    },
     tooltip: { trigger: 'item' },
     legend: {
       data: seriesData.map(d => d.name),
       bottom: 4,
-      textStyle: { color: '#64748B', fontSize: 10, fontFamily: 'Inter, sans-serif' },
+      textStyle: { color: '#9CA3AF', fontSize: 12, fontFamily: 'Inter, sans-serif' },
       type: 'scroll'
     },
     radar: {
       indicator: [
-        { name: 'TCP Window', max: 65535 },
-        { name: 'IP TTL', max: 255 },
-        { name: 'Packet Length', max: 1500 }
+        { name: 'TCP Window (Max 65k)', max: 65535 },
+        { name: 'IP TTL (Max 255)', max: 255 },
+        { name: 'Pkt Len (Max 1500)', max: 1500 }
       ],
       shape: 'polygon',
       center: ['50%', '52%'],
-      radius: '55%',
-      name: { textStyle: { color: '#334155', fontSize: 11, fontWeight: 600 } },
+      radius: '50%',
+      axisLabel: { show: false },
+      name: { textStyle: { color: '#E2E8F0', fontSize: 12, fontWeight: 600 } },
       splitArea: { areaStyle: { color: ['rgba(79,70,229,0.025)', 'rgba(79,70,229,0.05)', 'rgba(79,70,229,0.07)', 'rgba(79,70,229,0.09)'] } },
-      axisLine: { lineStyle: { color: '#CCD3E0' } },
-      splitLine: { lineStyle: { color: '#E1E6EF' } }
+      axisLine: { lineStyle: { color: '#374151' } },
+      splitLine: { lineStyle: { color: '#1F2937' } }
     },
     series: [{
       name: 'Fingerprints',
@@ -1818,7 +2031,8 @@ function renderTabSummaries() {
   )[0] || 'None';
   const uniquePorts = new Set(packets.flatMap(p => [p.sport, p.dport].filter(Boolean)));
   const externalHosts = new Set(packets.flatMap(p => [p.src, p.dst].filter(isPublicIP)));
-  const geoHosts = Object.keys(currentData?.geo || {});
+  const geoHosts = getGeoTaggedHosts();
+  const heartbeatPeak = getHeartbeatPeakRate(packets, hosts);
 
   fillInsightGrid('geo-summary', [
     ['External IPs', externalHosts.size],
@@ -1830,7 +2044,7 @@ function renderTabSummaries() {
     ['Devices', hosts.length],
     ['Packets', packets.length],
     ['Duration', `${captureDuration.toFixed(1)}s`],
-    ['Next build', 'EKG traces'],
+    ['Peak rate', `${heartbeatPeak}/s`],
   ]);
   fillInsightGrid('anomaly-summary', [
     ['Hosts', hosts.length],
@@ -1838,6 +2052,26 @@ function renderTabSummaries() {
     ['Ports seen', uniquePorts.size],
     ['Next build', 'Alert feed'],
   ]);
+}
+
+function getGeoTaggedHosts() {
+  return Object.keys(currentData?.geo || {}).filter(ip => isPublicIP(ip));
+}
+
+function getHeartbeatPeakRate(packets, hosts) {
+  if (!packets.length || !hosts.length) return 0;
+  const t0 = packets[0].timestamp;
+  const hostSet = new Set(hosts);
+  const bucketsByHost = new Map();
+  packets.forEach(pkt => {
+    [pkt.src, pkt.dst].forEach(ip => {
+      if (!ip || !hostSet.has(ip)) return;
+      const bucket = Math.floor((pkt.timestamp - t0));
+      const key = `${ip}|${bucket}`;
+      bucketsByHost.set(key, (bucketsByHost.get(key) || 0) + 1);
+    });
+  });
+  return Math.max(0, ...bucketsByHost.values());
 }
 
 function fillInsightGrid(id, items) {
@@ -1991,15 +2225,17 @@ function renderGeoMap() {
   });
 
   renderLeafletFlows(flows, maxCount);
+  renderCountryHoverZones(flows);
   renderLeafletPoints(Array.from(points.values()));
 
-  const tagged = Object.keys(geo).length;
+  const tagged = getGeoTaggedHosts().length;
   const health = document.getElementById('geo-health');
   if (health) {
     health.textContent = tagged
       ? `${tagged} GeoLite hosts tagged - ${flows.length} visible flows`
       : 'No GeoLite tags yet - showing known public IP fallbacks';
   }
+  renderTabSummaries();
   renderGeoFlowList(flows.slice(0, 10));
   setTimeout(() => geoMap?.invalidateSize(), 60);
   setTimeout(addGeoCountryClickHandlers, 100);
@@ -2028,12 +2264,22 @@ function renderLeafletFlows(flows, maxCount) {
     const weight = 0.8 + (flow.count / maxCount) * 1.9;
     const srcName = hostMeta[flow.src] || flow.src;
     const dstName = hostMeta[flow.dst] || flow.dst;
-    L.polyline(latlngs, {
+    const line = L.polyline(latlngs, {
       color: geoProtocolColor(flow.protocol),
-      weight,
-      opacity: 0.48,
+      weight: weight + 1,
+      opacity: 0.62,
+      interactive: true,
       className: 'leaflet-geo-flow',
     })
+      .bindTooltip(`
+        <strong>${escapeHTML(flow.protocol)} flow</strong>
+        <span class="muted">${escapeHTML(srcName)} -> ${escapeHTML(dstName)}</span>
+        <span class="muted">${escapeHTML(flow.country)} · ${flow.count} packets</span>
+      `, {
+        sticky: true,
+        direction: 'top',
+        className: 'leaflet-geo-tooltip',
+      })
       .bindPopup(`
         <strong style="color:${geoProtocolColor(flow.protocol)}">${escapeHTML(flow.protocol)} Flow</strong><br>
         <span style="color:#64748b">From:</span> ${escapeHTML(srcName)}<br>
@@ -2042,6 +2288,67 @@ function renderLeafletFlows(flows, maxCount) {
         ${flow.count} packets / ${fmtBytes(flow.bytes)}
       `)
       .addTo(geoLayers);
+    bindGeoHover(line);
+  });
+}
+
+function bindGeoHover(layer) {
+  layer.on('mouseover', () => layer.openTooltip());
+  layer.on('mousemove', () => layer.openTooltip());
+  layer.on('mouseout', () => layer.closeTooltip());
+}
+
+function renderCountryHoverZones(flows) {
+  const countries = new Map();
+  flows.forEach(flow => {
+    const endpoints = [
+      { ip: flow.src, geo: flow.sg },
+      { ip: flow.dst, geo: flow.dg },
+    ];
+    endpoints.forEach(({ ip, geo }) => {
+      if (!geo || geo === HOME_GEO || !isPublicIP(ip)) return;
+      const country = geo.country || 'Unknown';
+      const existing = countries.get(country) || {
+        country,
+        latSum: 0,
+        lonSum: 0,
+        weight: 0,
+        packets: 0,
+        protocols: new Set(),
+      };
+      const weight = Math.max(flow.count, 1);
+      existing.latSum += geo.lat * weight;
+      existing.lonSum += geo.lon * weight;
+      existing.weight += weight;
+      existing.packets += flow.count;
+      existing.protocols.add(flow.protocol);
+      countries.set(country, existing);
+    });
+  });
+
+  countries.forEach(country => {
+    const latlng = [country.latSum / country.weight, country.lonSum / country.weight];
+    const radius = Math.min(24, 12 + Math.sqrt(country.packets) * 0.45);
+    const zone = L.circleMarker(latlng, {
+      radius,
+      stroke: false,
+      fillColor: '#0F172A',
+      fillOpacity: 0.01,
+      opacity: 0,
+      interactive: true,
+      className: 'leaflet-geo-hover-zone',
+    })
+      .bindTooltip(`
+        <strong>${escapeHTML(country.country)}</strong>
+        <span class="muted">${country.packets} packets · ${escapeHTML(Array.from(country.protocols).join(', '))}</span>
+      `, {
+        sticky: true,
+        direction: 'top',
+        className: 'leaflet-geo-tooltip',
+      })
+      .addTo(geoLayers);
+    zone._geoCountry = country.country;
+    bindGeoHover(zone);
   });
 }
 
@@ -2058,14 +2365,46 @@ function renderLeafletPoints(points) {
     const hostName = isHome ? 'Home / LAN' : (hostMeta[point.ip] || point.ip);
     const icon = getDeviceIcon(hostName);
     const country = point.geo.country || '';
+    const city = point.geo.city || '';
+    const tooltipTitle = isHome ? 'Local network' : `${city ? `${city}, ` : ''}${country || 'Unknown location'}`;
+    const tooltipHTML = `
+      <strong>${icon} ${escapeHTML(tooltipTitle)}</strong>
+      <span class="muted">${escapeHTML(hostName)}</span>
+      <span class="muted">${point.count} packets · ${escapeHTML(Array.from(point.protocols).join(', '))}</span>
+    `;
+    const hitArea = L.circleMarker(latlng, {
+      radius: Math.max(14, radius + 8),
+      stroke: false,
+      fillColor: '#0F172A',
+      fillOpacity: 0.01,
+      opacity: 0,
+      interactive: true,
+      className: 'leaflet-geo-hit-area',
+    })
+      .bindTooltip(tooltipHTML, {
+        sticky: true,
+        direction: 'top',
+        className: 'leaflet-geo-tooltip',
+      })
+      .addTo(geoLayers);
+    hitArea._geoCountry = country;
+    hitArea._geoIP = point.ip;
+    bindGeoHover(hitArea);
+
     const marker = L.circleMarker(latlng, {
-      radius,
-      color: 'rgba(0,0,0,.78)',
-      weight: 0.8,
+      radius: Math.max(radius, 5.5),
+      color: isHome ? '#065F46' : '#0F172A',
+      weight: 1.4,
       fillColor: color,
-      fillOpacity: 0.7,
+      fillOpacity: 0.82,
+      opacity: 0.9,
       className: isHome ? 'leaflet-geo-home' : 'leaflet-geo-point',
     })
+      .bindTooltip(tooltipHTML, {
+        sticky: true,
+        direction: 'top',
+        className: 'leaflet-geo-tooltip',
+      })
       .bindPopup(`
         <strong>${icon} ${escapeHTML(hostName)}</strong><br>
         ${!isHome && point.ip !== hostName ? `<span style="color:#64748b">${escapeHTML(point.ip)}</span><br>` : ''}
@@ -2077,6 +2416,8 @@ function renderLeafletPoints(points) {
     // Store country for robust click handler
     marker._geoCountry = country;
     marker._geoIP = point.ip;
+    bindGeoHover(marker);
+    marker.bringToFront();
   });
 
   // Removed fitBounds to ensure the map stays globally zoomed out initially
@@ -2097,18 +2438,7 @@ function buildGreatCircle(start, end) {
 }
 
 function geoProtocolColor(protocol) {
-  const palette = {
-    TCP: '#2f6f8f',
-    UDP: '#9a6a27',
-    DNS: '#6b5b95',
-    ICMP: '#a34c55',
-    HTTP: '#3f7a5d',
-    HTTPS: '#7f5f8f',
-    ARP: '#8a7b35',
-    SSH: '#3f7a78',
-    DHCP: '#8f694a',
-  };
-  return palette[protocol] || '#60708a';
+  return protoHex(protocol);
 }
 
 function renderGeoFlowList(flows) {
@@ -2613,26 +2943,61 @@ function renderRivers() {
 
   if (!flows.size) { riverChart.clear(); return; }
 
-  // Sort links by value descending, take top 40
-  const sortedFlows = Array.from(flows.values()).sort((a, b) => b.value - a.value).slice(0, 40);
+  // Clean display names (remove src:/dst: prefix)
+  const cleanName = n => n.replace(/^(src|dst):/, '');
+  const isIPOrHost = n => !PROTO_CFG[cleanName(n)];
 
-  // Only include nodes that appear in the top links
+  // Group low-volume flows
+  const nodeVolumes = new Map();
+  flows.forEach(f => {
+    nodeVolumes.set(f.source, (nodeVolumes.get(f.source) || 0) + f.value);
+    nodeVolumes.set(f.target, (nodeVolumes.get(f.target) || 0) + f.value);
+  });
+
+  const topNodes = new Set(
+    Array.from(nodeVolumes.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 20)
+      .map(e => e[0])
+  );
+
+  const groupedFlows = new Map();
+  flows.forEach(f => {
+    const s = (topNodes.has(f.source) || !isIPOrHost(f.source)) ? f.source : 'src:External (Low Volume)';
+    const t = (topNodes.has(f.target) || !isIPOrHost(f.target)) ? f.target : 'dst:External (Low Volume)';
+    if (s === t) return;
+    const key = `${s}→${t}`;
+    if (!groupedFlows.has(key)) {
+      groupedFlows.set(key, { source: s, target: t, value: 0, bytes: 0, protocols: new Set() });
+    }
+    const gf = groupedFlows.get(key);
+    gf.value += f.value;
+    gf.bytes += f.bytes;
+    f.protocols.forEach(p => gf.protocols.add(p));
+  });
+
+  const sortedFlows = Array.from(groupedFlows.values()).sort((a, b) => b.value - a.value).slice(0, 40);
+
   const usedNodes = new Set();
   sortedFlows.forEach(f => { usedNodes.add(f.source); usedNodes.add(f.target); });
 
   const colorPalette = ['#00dcff','#ff9500','#aa44ff','#00ff99','#ff44cc','#44ffcc','#ff8844','#88ff44','#ff4455','#44aaff'];
   const nodeColors = {};
   let ci = 0;
-  usedNodes.forEach(n => { nodeColors[n] = colorPalette[ci++ % colorPalette.length]; });
-
-  // Clean display names (remove src:/dst: prefix)
-  const cleanName = n => n.replace(/^(src|dst):/, '');
+  usedNodes.forEach(n => {
+    const clean = cleanName(n);
+    if (PROTO_CFG[clean]) {
+      nodeColors[n] = protoHex(clean);
+    } else {
+      nodeColors[n] = colorPalette[ci++ % colorPalette.length];
+    }
+  });
 
   const nodes = Array.from(usedNodes).map(n => ({
     name: n,
     depth: srcNodes.has(n) && !dstNodes.has(n) ? 0 : dstNodes.has(n) && !srcNodes.has(n) ? 1 : undefined,
     itemStyle: { color: nodeColors[n], borderColor: 'rgba(15,23,42,0.16)' },
-    label: { color: '#1E293B', fontSize: 11, fontWeight: 600, fontFamily: 'Inter, sans-serif' }
+    label: { color: '#F8FAFC', fontSize: 13, fontWeight: 600, fontFamily: 'Inter, sans-serif' }
   }));
 
   const links = sortedFlows.map(f => ({
@@ -2640,7 +3005,7 @@ function renderRivers() {
     target: f.target,
     value: f.value,
     lineStyle: {
-      color: nodeColors[f.source],
+      color: protoHex(Array.from(f.protocols)[0]),
       opacity: 0.55,
     }
   }));
@@ -2672,8 +3037,8 @@ function renderRivers() {
       links: links,
       label: {
         formatter: params => cleanName(params.name),
-        color: '#1E293B',
-        fontSize: 11,
+        color: '#F8FAFC',
+        fontSize: 13,
         fontWeight: 600,
         fontFamily: 'Inter, sans-serif',
         position: 'right',
@@ -2684,6 +3049,33 @@ function renderRivers() {
   };
 
   riverChart.setOption(option, true);
+
+  if (!riverChart._hasClickListener) {
+    riverChart.on('click', params => {
+      if (params.dataType === 'node') {
+        const clean = cleanName(params.name);
+        
+        let ipMatch = clean;
+        if (currentData && currentData.hostMeta) {
+          const entry = Object.entries(currentData.hostMeta).find(([ip, name]) => name === clean);
+          if (entry) ipMatch = entry[0];
+        }
+
+        const isIP = /^\d{1,3}(\.\d{1,3}){3}$/.test(ipMatch);
+
+        if (isIP) {
+          if (hostNodeMap && hostNodeMap[ipMatch]) {
+            selectHost(ipMatch);
+          } else {
+            applyGlobalFilter({ selectedIP: ipMatch });
+          }
+        } else if (!PROTO_CFG[clean]) {
+          applyGlobalFilter({ selectedCountry: clean });
+        }
+      }
+    });
+    riverChart._hasClickListener = true;
+  }
 
   // River summary stats
   const totalFlows = flows.size;
@@ -2865,6 +3257,7 @@ function renderAnomalies() {
   if (uniqueAlerts.length === 0) {
     tbody.innerHTML = `<tr><td colspan="4" style="padding: 15px 10px; color: var(--dim);">No anomalies detected in the current capture.</td></tr>`;
     renderAnomalyTimeline([]);
+    renderInsightCards(packets, []);
     return;
   }
 
@@ -2897,7 +3290,7 @@ function renderAnomalies() {
           heartbeatTargetIP = ip;
         }
         applyGlobalFilter({ selectedIP: ip });
-        switchVizTab('heartbeat');
+        document.querySelector('.nav-btn[data-view="card-heartbeat"]')?.click();
       }
     });
   });
@@ -2936,33 +3329,37 @@ function renderAnomalyTimeline(alerts) {
   anomalyTimelineChart.setOption({
     backgroundColor: 'transparent',
     tooltip: { trigger: 'item', formatter: p => p.name },
-    grid: { left: '3%', right: '4%', top: '10%', bottom: '5%', containLabel: true },
-    xAxis: { type: 'value', name: 'Time (s)', min: 0, max: +dur.toFixed(2), splitLine: { show: false } },
+    grid: { left: 28, right: 18, top: 16, bottom: 26, containLabel: true },
+    xAxis: {
+      type: 'value',
+      name: 'Time (s)',
+      min: 0,
+      max: +dur.toFixed(2),
+      nameTextStyle: { color: '#9CA3AF', fontFamily: 'Inter, sans-serif', fontWeight: 600 },
+      axisLabel: { color: '#9CA3AF', fontFamily: 'JetBrains Mono, monospace', fontSize: 11 },
+      axisLine: { lineStyle: { color: '#374151' } },
+      axisTick: { lineStyle: { color: '#374151' } },
+      splitLine: { lineStyle: { color: 'rgba(148,163,184,.10)' } }
+    },
     yAxis: { type: 'value', show: false, min: 0, max: 4 },
     series: [{
       type: 'scatter',
       symbolSize: 12,
       data: data,
+      emphasis: { scale: 1.35 }
     }]
   }, true);
+
+  setTimeout(() => anomalyTimelineChart?.resize(), 60);
 }
 
 // ═══════════════════════════════════════════════════════════════
 //  INSIGHT CARDS (Auto-generated findings)
 // ═══════════════════════════════════════════════════════════════
 function renderInsightCards(packets, alerts) {
-  // Find or create the insight cards container
-  const anomalyShell = document.querySelector('[data-viz-panel="anomalies"] .insight-shell');
-  if (!anomalyShell) return;
+  const cardsEl = document.getElementById('anomaly-sidebar-cards');
+  if (!cardsEl) return;
 
-  let cardsEl = anomalyShell.querySelector('.insight-cards');
-  if (!cardsEl) {
-    cardsEl = document.createElement('div');
-    cardsEl.className = 'insight-cards';
-    anomalyShell.appendChild(cardsEl);
-  }
-
-  const cards = [];
   const hostMeta = currentData?.hostMeta || {};
 
   // Card 1: Most talkative device
@@ -2971,53 +3368,54 @@ function renderInsightCards(packets, alerts) {
     if (!isPublicIP(p.src)) devicePkts[p.src] = (devicePkts[p.src] || 0) + 1;
   });
   const topDevice = Object.entries(devicePkts).sort((a, b) => b[1] - a[1])[0];
-  if (topDevice) {
-    const name = hostMeta[topDevice[0]] || topDevice[0];
-    cards.push({
-      icon: '📡', title: 'Most Active Device',
-      value: `<strong>${escapeHTML(name)}</strong> sent <strong>${topDevice[1]}</strong> packets during this capture window`
-    });
-  }
+  const topDeviceName = topDevice ? (hostMeta[topDevice[0]] || topDevice[0]) : 'No local sender';
+  const topDeviceBody = topDevice
+    ? `${topDevice[0]} generated ${topDevice[1].toLocaleString()} outbound packets in this view.`
+    : 'No local source traffic is available in the current view.';
 
   // Card 2: External servers contacted
-  const externalIPs = new Set(packets.filter(p => isPublicIP(p.dst)).map(p => p.dst));
+  const externalIPs = new Set(
+    packets.flatMap(p => [p.src, p.dst]).filter(ip => ip && isPublicIP(ip))
+  );
   const countries = new Set();
   externalIPs.forEach(ip => {
     const geo = geoForIP(ip);
     if (geo?.country && geo.country !== 'Home / LAN') countries.add(geo.country);
   });
-  if (externalIPs.size > 0) {
-    cards.push({
-      icon: '🌍', title: 'External Reach',
-      value: `Your devices contacted <strong>${externalIPs.size} external servers</strong> across <strong>${countries.size} countries</strong>`
-    });
-  }
 
   // Card 3: Alert summary
   const highAlerts = alerts.filter(a => a.sev === 'High').length;
   const medAlerts = alerts.filter(a => a.sev === 'Medium').length;
-  if (alerts.length > 0) {
-    cards.push({
-      icon: '🚨', title: 'Security Posture',
-      value: `<strong>${alerts.length}</strong> anomalies detected: <strong style="color:#ff4455">${highAlerts} high</strong>, <strong style="color:#ff9500">${medAlerts} medium</strong>`
-    });
-  }
+  const lowAlerts = alerts.filter(a => a.sev === 'Low').length;
+  const posture = highAlerts > 0 ? 'Needs Review' : medAlerts > 0 ? 'Watchlist' : 'Stable';
+  const postureTone = highAlerts > 0 ? 'danger' : medAlerts > 0 ? 'warning' : 'success';
 
-  // Card 4: Late night activity
-  const lateNightAlerts = alerts.filter(a => a.type === 'Late-Night Activity');
-  if (lateNightAlerts.length > 0) {
-    const uniqueDevices = new Set(lateNightAlerts.map(a => a.ip));
-    cards.push({
-      icon: '🌙', title: 'Sleep-Hour Traffic',
-      value: `<strong>${uniqueDevices.size} device${uniqueDevices.size > 1 ? 's' : ''}</strong> were active between 1-5 AM. IoT devices shouldn't need to phone home while you sleep.`
-    });
-  }
+  const cards = [
+    {
+      title: 'Most Active Device',
+      value: topDeviceName,
+      body: topDeviceBody,
+      tone: 'info',
+    },
+    {
+      title: 'External Reach',
+      value: `${externalIPs.size.toLocaleString()} hosts`,
+      body: `${countries.size.toLocaleString()} countr${countries.size === 1 ? 'y' : 'ies'} represented among public endpoints.`,
+      tone: 'primary',
+    },
+    {
+      title: 'Security Posture',
+      value: posture,
+      body: `${alerts.length.toLocaleString()} alerts: ${highAlerts} high, ${medAlerts} medium, ${lowAlerts} low.`,
+      tone: postureTone,
+    },
+  ];
 
   cardsEl.innerHTML = cards.map(c => `
-    <div class="insight-card">
-      <div class="insight-card-icon">${c.icon}</div>
-      <div class="insight-card-title">${c.title}</div>
-      <div class="insight-card-value">${c.value}</div>
+    <div class="anomaly-side-card ${escapeAttr(c.tone)}">
+      <span class="anomaly-side-label">${escapeHTML(c.title)}</span>
+      <strong>${escapeHTML(c.value)}</strong>
+      <p>${escapeHTML(c.body)}</p>
     </div>
   `).join('');
 }

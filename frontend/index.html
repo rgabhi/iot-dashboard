@@ -32,8 +32,8 @@
           </svg>
         </div>
         <div>
-          <h1>IoT Network Analytics</h1>
-          <p>ELL8224 · Information Visualization · Project 2</p>
+          <h1>IoT Network Analytics Dashboard</h1>
+          <p>ELL8224 · Information Visualization · Project</p>
         </div>
       </div>
       <div class="app-team">Abhinav Gupta &amp; Shreshth Verma</div>
@@ -49,6 +49,57 @@
       <button class="nav-btn" data-view="card-anomalies">Anomalies</button>
     </nav>
 
+    <!-- Topology Command Bar -->
+    <div id="topology-command-bar" class="topology-control-dock" aria-label="Topology controls" style="display: none;">
+      <div class="topology-control-row">
+        <!-- View Mode -->
+        <div class="section topology-control-card sidebar-topology">
+          <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Layout</div>
+          <div class="view-toggle">
+            <button class="view-btn active" id="view-topology" data-mode="topology">Force 3D</button>
+            <button class="view-btn" id="view-ring" data-mode="ring">Ring</button>
+            <button class="view-btn" id="view-geo" data-mode="geo">Subnet</button>
+          </div>
+        </div>
+
+        <!-- Search -->
+        <div class="section topology-control-card topology-search-card sidebar-topology">
+          <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span> Find Host</div>
+          <div class="topology-search-row">
+            <input class="search-input" id="search-input" type="text" placeholder="e.g. 192.168.1.100" />
+            <button class="reset-btn" id="reset-btn" title="Reset camera">↺</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Protocol Filters -->
+      <div class="section topology-control-card topology-protocol-card sidebar-common">
+        <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span> Protocol Filter</div>
+        <div class="proto-grid" id="proto-grid"></div>
+      </div>
+
+      <!-- Playback -->
+      <div class="section topology-control-card topology-playback-card sidebar-topology">
+        <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span> Time Playback</div>
+        <div class="playback-row">
+          <button class="play-btn" id="play-btn" title="Play/Pause">▶</button>
+          <button class="play-btn" id="replay-btn" title="Replay from start" style="font-size:.7rem">↺</button>
+          <select class="speed-select" id="speed-select">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="5">5×</option>
+            <option value="10">10×</option>
+          </select>
+          <span id="time-display">0.00 s</span>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" id="time-slider" min="0" max="1000" value="0" />
+        </div>
+      </div>
+    </div>
+
     <!-- Row 1 & 2: Left Side -->
     <div id="card-topology" class="card topology-card" style="position: relative;">
       <section id="canvas-container" data-viz-panel="topology" aria-label="3D packet topology" style="height: 100%; display: block;"></section>
@@ -59,9 +110,9 @@
           <div class="topology-overview-title">Device traffic graph</div>
         </div>
         <div class="topology-overview-metrics">
-          <span><strong id="topology-mini-hosts">—</strong> hosts</span>
-          <span><strong id="topology-mini-packets">—</strong> packets</span>
-          <span><strong id="topology-mini-protos">—</strong> protocols</span>
+          <span><strong id="topology-mini-topproto">—</strong> top proto</span>
+          <span><strong id="topology-mini-volume">—</strong> volume</span>
+          <span><strong id="topology-mini-span">—</strong> span</span>
         </div>
       </div>
       
@@ -74,56 +125,6 @@
 
         <!-- Packet counter overlay -->
         <div id="packet-ticker"></div>
-      </div>
-
-      <div class="topology-control-dock" aria-label="Topology controls">
-        <div class="topology-control-row">
-          <!-- View Mode -->
-          <div class="section topology-control-card sidebar-topology">
-            <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Layout</div>
-            <div class="view-toggle">
-              <button class="view-btn active" id="view-topology" data-mode="topology">Force 3D</button>
-              <button class="view-btn" id="view-ring" data-mode="ring">Ring</button>
-              <button class="view-btn" id="view-geo" data-mode="geo">Subnet</button>
-            </div>
-          </div>
-
-          <!-- Search -->
-          <div class="section topology-control-card topology-search-card sidebar-topology">
-            <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span> Find Host</div>
-            <div class="topology-search-row">
-              <input class="search-input" id="search-input" type="text" placeholder="e.g. 192.168.1.100" />
-              <button class="reset-btn" id="reset-btn" title="Reset camera">↺</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Protocol Filters -->
-        <div class="section topology-control-card topology-protocol-card sidebar-common">
-          <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span> Protocol Filter</div>
-          <div class="proto-grid" id="proto-grid"></div>
-        </div>
-
-        <!-- Playback -->
-        <div class="section topology-control-card topology-playback-card sidebar-topology">
-          <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span> Time Playback</div>
-          <div class="playback-row">
-            <button class="play-btn" id="play-btn" title="Play/Pause">▶</button>
-            <button class="play-btn" id="replay-btn" title="Replay from start" style="font-size:.7rem">↺</button>
-            <select class="speed-select" id="speed-select">
-              <option value="0.25">0.25×</option>
-              <option value="0.5">0.5×</option>
-              <option value="1" selected>1×</option>
-              <option value="2">2×</option>
-              <option value="5">5×</option>
-              <option value="10">10×</option>
-            </select>
-            <span id="time-display">0.00 s</span>
-          </div>
-          <div class="slider-wrap">
-            <input type="range" id="time-slider" min="0" max="1000" value="0" />
-          </div>
-        </div>
       </div>
     </div>
 
@@ -157,17 +158,6 @@
             <div>
               <div class="insight-kicker">Heartbeat Time-Series</div>
               <h2>Per-IP Packet Rhythm</h2>
-            </div>
-            <div class="toolbar-row">
-              <label class="field-label" for="heartbeat-ip-select">Target IP</label>
-              <select id="heartbeat-ip-select" class="iface-input">
-                <option value="">Loading…</option>
-              </select>
-              <label class="heartbeat-overlay-toggle">
-                <input type="checkbox" id="heartbeat-overlay-check" />
-                <span>Multi-Overlay</span>
-              </label>
-              <div id="heartbeat-overlay-chips" class="overlay-chips" style="display:none;"></div>
             </div>
           </div>
           <div id="heartbeat-chart" style="width: 100%; flex: 1; min-height: 250px;"></div>
@@ -208,13 +198,29 @@
 
     <!-- Row 4: Left Side -->
     <div id="card-tls" class="card">
-      <section class="insight-panel" data-viz-panel="tls" style="height: 100%; display: flex; flex-direction: column;">
-        <div class="insight-shell" style="max-width: 100%; min-height: auto; flex: 1; justify-content: flex-start;">
-          <div class="insight-kicker">TCP Metadata Fingerprints</div>
-          <h2>Handshake-Based Identity</h2>
-          <p>Device fingerprints reconstructed from TCP SYN packets using only network-layer metadata. Select a handshake to visualize its profile.</p>
+      <section class="insight-panel tls-panel" data-viz-panel="tls">
+        <div class="tls-workspace">
+          <div class="tls-hero">
+            <div>
+              <div class="insight-kicker">TCP Metadata Fingerprints</div>
+              <h2>Handshake Signature Explorer</h2>
+              <p>Each TCP SYN handshake leaves a compact network fingerprint. Compare window size, initial TTL, and SYN packet length to spot devices or services that behave alike without inspecting payloads.</p>
+            </div>
+            <div class="tls-legend-strip">
+              <span>Window size</span>
+              <span>Initial TTL</span>
+              <span>SYN length</span>
+            </div>
+          </div>
+
           <div class="tls-split">
             <div class="tls-table-wrap">
+              <div class="tls-panel-head">
+                <div>
+                  <h3>Observed SYN Signatures</h3>
+                  <p>Select one or more rows to compare handshake profiles.</p>
+                </div>
+              </div>
               <table id="tls-fingerprint-table">
                 <thead>
                   <tr>
@@ -229,8 +235,16 @@
                 </tbody>
               </table>
             </div>
-            <div class="tls-radar-wrap" id="tls-radar-chart">
-              <!-- echarts radar container -->
+            <div class="tls-radar-panel">
+              <div class="tls-panel-head">
+                <div>
+                  <h3>Fingerprint Profile Radar</h3>
+                  <p>Radar axes compare TCP window size, initial TTL, and SYN packet length for the selected signature rows.</p>
+                </div>
+              </div>
+              <div class="tls-radar-wrap" id="tls-radar-chart">
+                <!-- echarts radar container -->
+              </div>
             </div>
           </div>
         </div>
@@ -239,13 +253,30 @@
 
     <!-- Row 4: Right Side -->
     <div id="card-anomalies" class="card">
-      <section class="insight-panel" data-viz-panel="anomalies" style="height: 100%; display: flex; flex-direction: column;">
-        <div class="insight-shell" style="max-width: 100%; min-height: auto; flex: 1; justify-content: flex-start;">
-          <div class="insight-kicker">Anomaly Alert Feed</div>
-          <h2>Suspicious Traffic Signals</h2>
-          <p>Automated triage detecting port scans, large data transfers, and communication on known suspicious ports.</p>
-          <div id="anomaly-timeline-chart" style="width:100%; height:120px; margin-bottom:14px; flex-shrink: 0;"></div>
-          <div class="table-wrap" style="flex: 1; min-height: 200px;">
+      <section class="insight-panel anomaly-panel" data-viz-panel="anomalies">
+        <div class="insight-shell anomaly-shell">
+          <div class="anomaly-header">
+            <div>
+              <div class="insight-kicker">Anomaly Alert Feed</div>
+              <h2>Suspicious Traffic Signals</h2>
+              <p class="anomaly-subheader">Automated triage detecting port scans, large data transfers, and communication on known suspicious ports.</p>
+            </div>
+            <div class="anomaly-severity-key" aria-label="Severity legend">
+              <span><i class="sev-dot sev-high"></i>High</span>
+              <span><i class="sev-dot sev-medium"></i>Medium</span>
+              <span><i class="sev-dot sev-low"></i>Low</span>
+            </div>
+          </div>
+          <div class="anomaly-timeline-panel">
+            <div class="tls-panel-head anomaly-panel-head">
+              <div>
+                <h3>Alert Timeline</h3>
+                <p>Severity markers are positioned by capture time so bursts are easy to spot.</p>
+              </div>
+            </div>
+            <div id="anomaly-timeline-chart" class="anomaly-timeline-chart"></div>
+          </div>
+          <div class="table-wrap anomaly-table-wrap">
             <table id="anomaly-table">
               <thead>
                 <tr>
@@ -265,9 +296,9 @@
     </div>
 
     <footer id="app-footer" class="app-footer">
-      <span>ELL8224 - Information Visualization</span>
-      <span>IoT Network Analytics course project</span>
-      <span>Abhinav Gupta and Shreshth Verma</span>
+      <span>ELL8224 &middot; Information Visualization</span>
+      <span>IoT Network Analytics Course Project</span>
+      <span>Team: Abhinav Gupta &amp; Shreshth Verma</span>
     </footer>
   </main>
 
@@ -276,10 +307,6 @@
 
     <!-- Header -->
     <div id="header">
-      <div class="sidebar-status-bar">
-        <span class="sidebar-status-dot"></span>
-        <span id="sidebar-status-text" class="sidebar-status-label">DEMO MODE</span>
-      </div>
       <div id="global-filter-badge" class="global-filter-badge" style="display:none;">
         <span id="global-filter-text"></span>
         <button id="global-filter-clear" type="button" title="Clear all cross-panel filters">✕</button>
@@ -360,6 +387,53 @@
       </div>
     </div>
 
+    <!-- Anomaly Context -->
+    <div class="section sidebar-anomalies" style="display:none;">
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7l8-4z"/><path d="M12 8v5"/><path d="M12 17h.01"/></svg></span> Anomaly Context</div>
+      <div class="anomaly-sidebar-cards" id="anomaly-sidebar-cards">
+        <div class="anomaly-side-card">
+          <span class="anomaly-side-label">Most Active Device</span>
+          <strong>—</strong>
+          <p>Waiting for capture statistics.</p>
+        </div>
+        <div class="anomaly-side-card">
+          <span class="anomaly-side-label">External Reach</span>
+          <strong>—</strong>
+          <p>Waiting for external host analysis.</p>
+        </div>
+        <div class="anomaly-side-card">
+          <span class="anomaly-side-label">Security Posture</span>
+          <strong>—</strong>
+          <p>Waiting for anomaly scan.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Heartbeat Controls -->
+    <div class="section sidebar-heartbeat" style="display:none;">
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-7 4 14 2-7h6"/><path d="M5 20h14"/></svg></span> Heartbeat Filters</div>
+      <label class="field-label" for="heartbeat-ip-select">Target IP</label>
+      <select id="heartbeat-ip-select" class="iface-input">
+        <option value="">Loading…</option>
+      </select>
+      <label class="heartbeat-overlay-toggle heartbeat-sidebar-toggle">
+        <input type="checkbox" id="heartbeat-overlay-check" />
+        <span>Multi-Overlay</span>
+      </label>
+      <div id="heartbeat-overlay-chips" class="overlay-chips heartbeat-sidebar-chips" style="display:none;"></div>
+    </div>
+
+    <!-- TLS Fingerprint Context -->
+    <div class="section sidebar-tls" style="display:none;">
+      <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h7"/><circle cx="18" cy="16" r="3"/></svg></span> TLS Fingerprint Context</div>
+      <div class="tls-sidebar-grid">
+        <div class="tls-side-stat"><span id="tls-side-handshakes">—</span><label>Handshakes</label></div>
+        <div class="tls-side-stat"><span id="tls-side-signatures">—</span><label>Signatures</label></div>
+        <div class="tls-side-stat"><span id="tls-side-selected">—</span><label>Selected</label></div>
+      </div>
+      <div class="tls-side-note" id="tls-side-note">Select a signature row to compare device-level handshake metadata.</div>
+    </div>
+
     <!-- Selected Host Info -->
     <div class="section sidebar-topology" id="host-info-section" style="display:none;">
       <div class="section-label"><span class="sl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span> Selected Host</div>
@@ -425,6 +499,6 @@
 <!-- Scripts -->
 <script src="js/network_data.js"></script>
 <script src="js/pcap_parser.js"></script>
-<script src="js/main.js?v=material-theme-3"></script>
+<script src="js/main.js?v=cyber-1"></script>
 </body>
 </html>
